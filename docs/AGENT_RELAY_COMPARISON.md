@@ -11,4 +11,4 @@
 
 팀원 설정에는 [Flowroom 팀원 가이드](TEAM_SETUP.md)를 사용한다. 동작을 비교한 원본은 [agent-relay의 Gemini 역할](https://github.com/didgustmd23/agent-relay/blob/fda5f1f691ee11c25a59a444e37381c2ad8d922d/gemini/GEMINI.md), [작업 분배](https://github.com/didgustmd23/agent-relay/blob/fda5f1f691ee11c25a59a444e37381c2ad8d922d/src/project.js), [러너](https://github.com/didgustmd23/agent-relay/blob/fda5f1f691ee11c25a59a444e37381c2ad8d922d/src/agents.js)에서 확인할 수 있다.
 
-Flowroom이 생성한 결과물의 형태는 [접수 CSV 집계 예제](projects/relay-intake-demo/docs/flowroom-run-1.md)에서 볼 수 있다. 예제는 합성 데이터를 사용한다.
+Flowroom이 생성한 결과물의 형태는 [접수 CSV 집계 예제](../projects/relay-intake-demo/docs/flowroom-run-1.md)에서 볼 수 있다. 예제는 합성 데이터를 사용한다.

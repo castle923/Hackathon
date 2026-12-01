@@ -2,9 +2,11 @@
 
 네 팀원의 Gemini가 계획을 세우고, Codex·Claude가 구현·검토·시험 보고·인수 문서를 나눠 맡는다. 호스트는 가입 승인, 대화, 시험 증거와 채택한 소스를 보관하고 승인된 Git 대상에 반영할 수 있다. 한 번 승인한 브라우저는 유효한 세션으로 재입장한다.
 
-[4인 구성도와 이틀 일정](PLAN.md) · [상세설계와 Munder Difflin 참고점](DESIGN.md) · [인수 시험표](TEST_PLAN.md) · [실제 검증 기록](STATUS.md)
+> 저장소 구조: 실행 파일(`.py`, `.cmd`, `.ps1`, 웹 화면)은 `src/`에 있다. 아래 명령은 `src` 폴더에서 실행한다. 테스트는 저장소 루트에서 `python -B -m unittest discover -s tests -t .`로 실행한다.
 
-[agent-relay와의 비교](AGENT_RELAY_COMPARISON.md) · [생성한 접수 CSV 프로젝트 사용법](projects/relay-intake-demo/docs/flowroom-run-1.md) · [시험 및 Git 증거](projects/relay-intake-demo-evidence.json)
+[4인 구성도와 이틀 일정](PLAN.md) · [상세설계와 Munder Difflin 참고점](HOST_DESIGN.md) · [인수 시험표](TEST_PLAN.md) · [실제 검증 기록](STATUS.md)
+
+[agent-relay와의 비교](AGENT_RELAY_COMPARISON.md) · [생성한 접수 CSV 프로젝트 사용법](../projects/relay-intake-demo/docs/flowroom-run-1.md) · [시험 및 Git 증거](../projects/relay-intake-demo-evidence.json)
 
 **팀원이 자기 LLM에 전달할 파일은 [팀원 설정 안내](TEAM_SETUP.md)와 [상세설계](DESIGN.md)다.** Windows 팀원에게는 `team-antigravity.zip` 하나를 전달하면 된다. 그 안에서 팀원 설정 안내의 이름은 `README.md`이며, 맨 앞의 요청문에 자신의 좌석 번호·담당 역할·실행 번호를 넣어 사용한다. 대시보드 입장에 필요한 초대 코드는 해당 팀원에게 따로 전달한다.
 
@@ -33,8 +35,8 @@
 
 ### 1. 호스트: 방 열기와 초대
 
-1. 같은 망에서는 호스트에서 바탕화면의 **협업방 팀 접속 열기** 또는 [team-lan.cmd](team-lan.cmd)를 실행하고 창을 유지한다. Windows에서 처음 열 때 Python의 사설망 TCP 7410 수신 규칙을 승인한다. 이 실행기는 현재 사설 IPv4를 찾아 표시한다. 어댑터를 직접 고르려면 `team-lan.cmd --bind 호스트사설IP`를 사용한다. 이 모드는 HTTP이므로 팀이 신뢰하는 망에서 쓴다. 외부 인터넷에서는 [공인 IP와 포트로 열기](#공인-ip와-포트로-열기), 사설 VPN은 [사설망 접속 절차](#네트워크가-다른-팀원-연결)를 사용한다.
-2. 바탕화면의 **해커톤 협업방** 또는 [open-admin.cmd](open-admin.cmd)로 관리자 화면을 연다. **PC·휴대폰 연결 → LAN 주소 복사**를 누른다. 외부용 HTTPS를 개통했다면 **원격 HTTPS 연결** 아래의 주소를 사용한다. **사전 승인 초대 발급**으로 20분간 유효한 1회용 코드를 팀원마다 발급하고, 주소와 함께 해당 팀원에게 전달한다.
+1. 같은 망에서는 호스트에서 바탕화면의 **협업방 팀 접속 열기** 또는 [team-lan.cmd](../src/team-lan.cmd)를 실행하고 창을 유지한다. Windows에서 처음 열 때 Python의 사설망 TCP 7410 수신 규칙을 승인한다. 이 실행기는 현재 사설 IPv4를 찾아 표시한다. 어댑터를 직접 고르려면 `team-lan.cmd --bind 호스트사설IP`를 사용한다. 이 모드는 HTTP이므로 팀이 신뢰하는 망에서 쓴다. 외부 인터넷에서는 [공인 IP와 포트로 열기](#공인-ip와-포트로-열기), 사설 VPN은 [사설망 접속 절차](#네트워크가-다른-팀원-연결)를 사용한다.
+2. 바탕화면의 **해커톤 협업방** 또는 [open-admin.cmd](../src/open-admin.cmd)로 관리자 화면을 연다. **PC·휴대폰 연결 → LAN 주소 복사**를 누른다. 외부용 HTTPS를 개통했다면 **원격 HTTPS 연결** 아래의 주소를 사용한다. **사전 승인 초대 발급**으로 20분간 유효한 1회용 코드를 팀원마다 발급하고, 주소와 함께 해당 팀원에게 전달한다.
 3. 신청자와 6자리 확인 코드를 대조한 뒤 승인하는 방식을 쓰려면 다른 PowerShell에서 아래 명령을 사용한다. 실제 Python과 DB 경로는 [이 PC에서 열기](#이-pc에서-열기)의 `$roomPython`, `$roomDb`를 사용한다.
 
    ```powershell
@@ -45,7 +47,7 @@
 
    `pending`의 요청 ID와 팀원이 화면에서 직접 알려 준 6자리 코드를 확인한 뒤 마지막 명령의 두 자리에 넣는다. 초대는 20분, 승인 요청과 확인 코드는 10분 유효하다. 네 명 모두 같은 절차를 사용한다. 호스트가 특정 좌석을 지정할 때만 `invite 1`처럼 번호를 넣는다.
 
-**관리자 PC에서 Gemini를 먼저 시험하려면** 바탕화면의 **협업방 관리자 LLM 테스트** 또는 [admin-llm-check.cmd](admin-llm-check.cmd)를 더블클릭한다. 로그인된 PC에서는 추가 입력 없이 Gemini가 테스트 주제를 읽고 15문장의 제안을 제출한다. 서버가 수신하면 같은 창에 **연결 확인 완료**, 이벤트 번호와 본문이 표시된다. Google 로그인이 필요하다는 오류가 나오면 **L**을 입력한다. 열린 Antigravity 창에서 로그인한 뒤 `/exit`를 입력하면 점검을 한 번 더 실행한다. 테스트 방은 종료할 때 정리되며 운영 대시보드의 네 좌석과 주제는 별도로 진행된다.
+**관리자 PC에서 Gemini를 먼저 시험하려면** 바탕화면의 **협업방 관리자 LLM 테스트** 또는 [admin-llm-check.cmd](../src/admin-llm-check.cmd)를 더블클릭한다. 로그인된 PC에서는 추가 입력 없이 Gemini가 테스트 주제를 읽고 15문장의 제안을 제출한다. 서버가 수신하면 같은 창에 **연결 확인 완료**, 이벤트 번호와 본문이 표시된다. Google 로그인이 필요하다는 오류가 나오면 **L**을 입력한다. 열린 Antigravity 창에서 로그인한 뒤 `/exit`를 입력하면 점검을 한 번 더 실행한다. 테스트 방은 종료할 때 정리되며 운영 대시보드의 네 좌석과 주제는 별도로 진행된다.
 
 ### 2. 팀원: 노트북 또는 휴대폰 입장
 
@@ -98,7 +100,7 @@ Remove-Variable roleCode, body
 
 ## 이 PC에서 열기
 
-Windows 바탕화면의 **해커톤 협업방** 아이콘을 더블클릭하면 기본 브라우저에 관리자 대시보드가 열린다. 서버가 꺼져 있으면 기존 DB에 저장한 팀 주소와 작업 데이터를 사용해 시작하고, 이미 실행 중이면 같은 서버를 사용한다. 재부팅 뒤에는 사설망이 연결된 상태에서 같은 바로가기를 연다. 프로젝트 폴더의 [open-admin.cmd](open-admin.cmd)도 같은 기능을 한다.
+Windows 바탕화면의 **해커톤 협업방** 아이콘을 더블클릭하면 기본 브라우저에 관리자 대시보드가 열린다. 서버가 꺼져 있으면 기존 DB에 저장한 팀 주소와 작업 데이터를 사용해 시작하고, 이미 실행 중이면 같은 서버를 사용한다. 재부팅 뒤에는 사설망이 연결된 상태에서 같은 바로가기를 연다. 프로젝트 폴더의 [open-admin.cmd](../src/open-admin.cmd)도 같은 기능을 한다.
 
 서버를 터미널에서 직접 실행하려면 다음 명령을 사용한다. 이 PC의 기존 MCP 전용 Python 경로를 사용한 예다. 호스트만 돌릴 때에는 표준 라이브러리가 있는 Python으로 충분하다.
 
@@ -150,7 +152,7 @@ New-Item -ItemType Directory -Force .room-state | Out-Null
 
 ## 공인 IP와 포트로 열기
 
-집 회선으로 직접 공유하려면 호스트의 바탕화면에서 **협업방 외부 접속 열기**를 실행한다. 프로젝트 폴더에서는 [ip-share.cmd](ip-share.cmd)를 열어도 된다. 공유기에서 포트를 전달하기 어려운 환경에서는 [ngrok 외부 공유](MANAGED_SHARE.md)를 선택할 수 있다.
+집 회선으로 직접 공유하려면 호스트의 바탕화면에서 **협업방 외부 접속 열기**를 실행한다. 프로젝트 폴더에서는 [ip-share.cmd](../src/ip-share.cmd)를 열어도 된다. 공유기에서 포트를 전달하기 어려운 환경에서는 [ngrok 외부 공유](MANAGED_SHARE.md)를 선택할 수 있다.
 
 팀원은 브라우저 주소창에 **호스트의** `https://공인IPv4:포트`를 입력한다. 팀원의 IP는 등록하지 않는다. 같은 Wi-Fi에서 공인 IP 하나를 함께 사용하는 팀원도, 서로 다른 집·모바일 회선에 있는 팀원도 개인별 초대와 브라우저 세션으로 구분한다. 팀원이 회선을 바꿔도 유효한 브라우저 세션은 계속 쓸 수 있다. 호스트와 같은 공유기 안에서 같은 공인 주소를 열 때는 공유기의 NAT 루프백 지원이 필요하다.
 
@@ -164,14 +166,14 @@ New-Item -ItemType Directory -Force .room-state | Out-Null
    | TCP 80 | 호스트 PC의 TCP 80 | 인증서 발급·갱신 검증 |
    | TCP 443 (기본값) | 호스트 PC의 Caddy HTTPS 포트 (기본값 TCP 443) | 팀원 HTTPS 접속 |
 
-   예를 들어 외부 HTTPS에 9443, Caddy에 443을 쓴다면 두 번째 규칙은 외부 TCP 9443 → 호스트 PC의 TCP 443이다. NAT 공유기가 두 대라면 바깥 공유기에서는 두 포트를 안쪽 공유기의 WAN IPv4로, 안쪽 공유기에서는 호스트 PC로 전달한다. Windows 관리자 PowerShell에서 프로젝트 폴더의 [ip-share-firewall.ps1](ip-share-firewall.ps1)을 실행하면 Caddy 프로그램에 두 내부 포트를 허용한다. 내부 HTTPS 포트를 바꿨다면 `-LocalHttpsPort`로 지정한다. 로컬 관리자용 8787은 PC 안에서만 사용한다. [HTTP-01 검증](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+   예를 들어 외부 HTTPS에 9443, Caddy에 443을 쓴다면 두 번째 규칙은 외부 TCP 9443 → 호스트 PC의 TCP 443이다. NAT 공유기가 두 대라면 바깥 공유기에서는 두 포트를 안쪽 공유기의 WAN IPv4로, 안쪽 공유기에서는 호스트 PC로 전달한다. Windows 관리자 PowerShell에서 프로젝트 폴더의 [ip-share-firewall.ps1](../src/ip-share-firewall.ps1)을 실행하면 Caddy 프로그램에 두 내부 포트를 허용한다. 내부 HTTPS 포트를 바꿨다면 `-LocalHttpsPort`로 지정한다. 로컬 관리자용 8787은 PC 안에서만 사용한다. [HTTP-01 검증](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 3. 호스트에서 **협업방 외부 접속 열기**를 실행한다. 인터넷에서 관측한 공인 IPv4, 팀원이 접속할 외부 HTTPS 포트, Caddy가 수신할 내부 HTTPS 포트를 입력하고 실행 안내를 따른다. 호스트에 Caddy 2.11.9 이상이 필요하다. 다른 PC로 호스트를 옮긴다면 공식 Windows 실행 파일을 호스트의 PATH 또는 `%LOCALAPPDATA%\Flowroom\bin\caddy.exe`에 둔다. 생성한 설정·인증서·개인 키는 팀원에게 전달하는 ZIP에 넣지 않는다. [Caddy 공식 배포](https://github.com/caddyserver/caddy/releases)
 4. 호스트와 공유 창을 켜 둔 상태에서 휴대폰의 Wi-Fi와 VPN을 끄고, 모바일 데이터로 실행기에 표시된 주소를 연다. HTTPS 인증서 경고 없이 입장 화면이 열리면 같은 주소를 팀원에게 보내고 개인별 1회용 초대를 따로 전달한다. 사전 승인 코드를 입력한 팀원이 작업 내역에 접근하면 외부 접속 확인이 끝난다. PC를 재부팅하면 실행기를 다시 연다. 호스트 회선의 공인 IP가 바뀌면 새 IP로 설정을 변경하고 인증서를 받은 뒤 새 주소와 초대를 전달한다.
 
 ## 네트워크가 다른 팀원 연결
 
 1. 호스트와 팀 노트북들을 팀이 승인한 사설망에 등록한다. 호스트가 팀원 노트북을 겸하면 총 4대, 호스트를 분리하면 총 5대다. Tailscale을 쓰면 기기 승인을 켜고 네 팀원의 계정/기기 그룹만 팀 호스트의 TCP 443에 연결할 수 있도록 기존 허용 정책까지 확인한다. 팀에 맞는 요금제와 권한은 계정 관리자가 확인한다. [기기 승인](https://tailscale.com/docs/features/access-control/device-management/device-approval) · [접근 규칙](https://tailscale.com/docs/features/access-control/grants) · [요금](https://tailscale.com/pricing)
-2. **Tailscale**을 사용할 경우 호스트에서 [team-network.cmd](team-network.cmd)를 연다. 이 도구가 팀 사설 HTTPS 주소의 루트 경로를 `http://127.0.0.1:8787`에 연결하고, Serve 설정을 확인한 뒤 주소를 저장한다. 기존 서비스와 충돌하거나 HTTPS 활성화가 필요하면 실행 창의 안내를 따른다. Tailscale은 Wi-Fi·유선·모바일 데이터 사이를 이동해도 같은 기기의 사설 IP를 유지한다. 기기 이름과 팀 도메인이 같으면 팀원에게 보낸 주소를 그대로 사용한다. [Serve 사용법](https://tailscale.com/docs/reference/tailscale-cli/serve) · [회선 변경과 사설 IP](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
+2. **Tailscale**을 사용할 경우 호스트에서 [team-network.cmd](../src/team-network.cmd)를 연다. 이 도구가 팀 사설 HTTPS 주소의 루트 경로를 `http://127.0.0.1:8787`에 연결하고, Serve 설정을 확인한 뒤 주소를 저장한다. 기존 서비스와 충돌하거나 HTTPS 활성화가 필요하면 실행 창의 안내를 따른다. Tailscale은 Wi-Fi·유선·모바일 데이터 사이를 이동해도 같은 기기의 사설 IP를 유지한다. 기기 이름과 팀 도메인이 같으면 팀원에게 보낸 주소를 그대로 사용한다. [Serve 사용법](https://tailscale.com/docs/reference/tailscale-cli/serve) · [회선 변경과 사설 IP](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
 3. **기존 VPN**을 사용할 경우 팀원 기기에서 확인할 수 있는 DNS 이름과 신뢰하는 인증서를 사용한다. 그 HTTPS 주소의 루트 경로를 호스트의 `http://127.0.0.1:8787`로 전달하고, 프록시는 외부의 원래 `Host`를 보존하며 전달된 요청을 식별할 `X-Forwarded-For`를 직접 설정해야 한다. 로컬 관리자 화면의 **PC·휴대폰 연결**에서 그 HTTPS 주소를 저장한다. 터미널에서는 `& $roomPython -B server.py --db $roomDb team-origin (Read-Host '팀의 실제 HTTPS 주소')`로 설정할 수 있다. 저장한 주소는 다음 요청부터 적용되고 기본 바로가기로 다시 시작해도 유지된다.
 4. 팀원 휴대폰에서 Wi-Fi를 끄고 모바일 데이터와 팀 VPN을 켠 뒤, 공유 주소로 입장·승인하고 같은 브라우저에서 Wi-Fi로 바꿔 기존 좌석과 작업 기록이 보이는지 확인한다. 호스트 PC는 켜져 있어야 한다. 로컬 관리자의 주소 지우기는 협업방의 해당 주소 접속을 해제한다. VPN 프록시 자체를 정리할 때는 호스트의 Serve 구성에서 이 방에 사용한 경로를 별도로 확인한다.
 
@@ -264,7 +266,7 @@ $roleArgv = ConvertTo-Json -Compress -InputObject @($roleExe, 'exec', '--sandbox
 
   검증 워커의 `--minutes`는 1~420분이다. 위 예시는 새 후보를 최대 7시간 감시하므로 행사 중 시간 제한 때문에 다시 시작할 필요가 없다. 이 제한은 방의 실행을 종료하지 않는다.
 
-  CSV 과제용 [독립 검증기와 로컬 이미지 빌드법](csv-verifier/README.md)을 포함했다. 다른 앱은 그 앱의 합격 기준을 담은 검증 프로필을 승인해 사용한다.
+  CSV 과제용 [독립 검증기와 로컬 이미지 빌드법](../csv-verifier/README.md)을 포함했다. 다른 앱은 그 앱의 합격 기준을 담은 검증 프로필을 승인해 사용한다.
 
 - **다른 독립 시험 환경**을 쓰는 팀은 후보 SHA와 신뢰할 수 있는 검증자의 판정이 든 JSON을 호스트 로컬에서 `artifacts.py --db DB attest RUN_ID SHA report.json`으로 기록할 수 있다. 형식은 `{"artifact":"후보 SHA","checks":{"필수 기능":true}}`이다. Tester는 호스트나 독립 검증기가 기록한 증거를 대조한다. 수동 증명을 사용한 실행은 무인 실연과 구분한다.
 - **기존 소스에서 시작**하려면 운영자가 새 실행의 제안 단계에서 `artifacts.py --db DB base RUN_ID files.json`을 한 번 실행한다. 파일 형식은 `{"상대경로":"파일 내용"}`이다. Planner는 `room_read`의 `base_artifact`를 확인하고 빌더가 그 해시를 읽게 한다. 스냅샷당 UTF-8 텍스트 파일 최대 100개·800KB와 일반 상대경로를 지원한다. 바이너리, 숨김 파일, 삭제·이름 변경은 지원 범위 밖이다.
@@ -310,7 +312,7 @@ $existingRepo = 'C:\hackathon\work\existing-project'
 
 ## 생성한 프로젝트 열기
 
-[접수 CSV 집계 프로젝트](projects/relay-intake-demo/docs/flowroom-run-1.md)는 구역별 완료·대기 건수를 출력하고 빈 상태 행 T06을 표준 오류에 알린다.
+[접수 CSV 집계 프로젝트](../projects/relay-intake-demo/docs/flowroom-run-1.md)는 구역별 완료·대기 건수를 출력하고 빈 상태 행 T06을 표준 오류에 알린다.
 
 ```powershell
 Push-Location .\projects\relay-intake-demo
@@ -322,7 +324,7 @@ try {
 }
 ```
 
-로컬 리허설의 첫 후보는 실패했고 수정 후보는 정상 집계·누락 파일·단위 시험을 모두 통과했다. `relay-intake-demo-origin.git`의 `main`과 별도 복제본이 같은 머지 커밋 `890235635e0e`를 가리킨다. 합성 역할 메시지를 실제 로컬 MCP/HTTP로 전달해 확인한 결과다. 실제 네 노트북, 공급자 모델 호출과 외부 원격 push는 검증 전이다. [실행 증거](projects/relay-intake-demo-evidence.json)
+로컬 리허설의 첫 후보는 실패했고 수정 후보는 정상 집계·누락 파일·단위 시험을 모두 통과했다. `relay-intake-demo-origin.git`의 `main`과 별도 복제본이 같은 머지 커밋 `890235635e0e`를 가리킨다. 합성 역할 메시지를 실제 로컬 MCP/HTTP로 전달해 확인한 결과다. 실제 네 노트북, 공급자 모델 호출과 외부 원격 push는 검증 전이다. [실행 증거](../projects/relay-intake-demo-evidence.json)
 
 ## 같은 검증을 다시 실행하기
 
