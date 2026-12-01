@@ -47,6 +47,16 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(read.call_count, 2)
             self.assertEqual(bridge.load_profile(self.profile)['token'], 'fixture')
 
+    def test_code_connect_skips_browser_and_rejects_other_roles(self):
+        exchange = {'token': 'coded', 'seat': 1, 'role': 'planner', 'provider': 'gemini'}
+        with patch.object(bridge, 'request', side_effect=[exchange, {'runs': []}]), \
+             patch.object(launch, 'browser_pair', side_effect=AssertionError), patch('getpass.getpass', return_value=' code '):
+            launch.connect(self.origin, self.profile, False, with_code=True)
+        self.assertEqual(bridge.load_profile(self.profile)['token'], 'coded')
+        with patch.object(bridge, 'request', return_value={**exchange, 'role': 'builder', 'provider': 'claude'}):
+            with self.assertRaises(ValueError):
+                launch.code_pair(self.origin, lambda: 'code')
+
     def test_expired_role_reauthenticates_but_offline_preserves_profile(self):
         bridge.save_profile(self.profile, self.origin, 'old')
         with patch.object(bridge, 'request', side_effect=bridge.TemporaryTransportError('offline')), \

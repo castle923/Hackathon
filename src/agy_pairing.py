@@ -3,6 +3,7 @@ import math
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -193,8 +194,13 @@ def browser_pair(room_url, *, timeout=600, opener=webbrowser.open) -> tuple[int,
         raise RuntimeError("로컬 인증 수신기를 열 수 없습니다.") from None
     with callback:
         callback.deadline = time.monotonic() + timeout
+        approval = f"{url}/#agy-connect={callback.server_port}.{state}"
+        # The default browser may not be the one the member joined with; this address works in any browser tab.
+        # Shown only in a person's console window, never in captured output an automation (or LLM) reads.
+        if sys.stdout.isatty():
+            print(f"승인 버튼이 보이지 않으면 좌석에 입장한 브라우저의 주소창에 아래 주소를 붙여넣으세요.\n{approval}", flush=True)
         try:
-            opened = opener(f"{url}/#agy-connect={callback.server_port}.{state}")
+            opened = opener(approval)
         except (OSError, webbrowser.Error, RuntimeError):
             raise RuntimeError("팀 작업실을 열 브라우저를 실행할 수 없습니다.") from None
         if not opened:
