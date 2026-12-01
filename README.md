@@ -17,7 +17,7 @@ iwr https://raw.githubusercontent.com/castle923/Hackathon/main/setup.ps1 -OutFil
 powershell -ExecutionPolicy Bypass -File $env:TEMP\flowroom-setup.ps1 -Room <협업방 주소>
 ```
 
-스크립트는 키트를 `%USERPROFILE%\Flowroom\kit`에 풀고 `Antigravity-연결.cmd --room <주소> --yes`를 실행합니다. Antigravity CLI가 없으면 Google 공식 바이너리를 SHA-512로 확인해 설치합니다. 사람이 직접 할 일은 두 가지입니다. 열린 브라우저에서 본인 좌석으로 입장해 **Gemini Planner 연결 승인**을 10분 안에 누르고, 열린 Antigravity에 본인 Google 계정으로 로그인합니다.
+스크립트는 키트를 `%USERPROFILE%\Flowroom\kit`에 풀고 `Antigravity-연결.cmd --room <주소> --yes`를 **새 창에서** 실행한 뒤 바로 끝납니다. 그래서 LLM의 명령 실행이 승인 대기 중에 시간 초과로 끊기지 않습니다. 같은 창에서 실행하려면 `-Wait`를 붙입니다. Antigravity CLI가 없으면 Google 공식 바이너리를 SHA-512로 확인해 설치합니다. 사람이 직접 할 일은 두 가지입니다. 열린 브라우저에서 본인 좌석으로 입장해 **Gemini Planner 연결 승인**을 10분 안에 누르고, 열린 Antigravity에 본인 Google 계정으로 로그인합니다.
 
 ## 팀원 접속
 

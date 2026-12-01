@@ -121,6 +121,40 @@ class RoleConnectTest(unittest.TestCase):
         runner.return_value.run.assert_called_once()
         self.assertEqual((self.root / 'team-address.txt').read_text(encoding='utf-8').strip(), ORIGIN)
 
+    def test_address_saved_only_after_pairing_succeeds(self):
+        args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=3, reconnect=True)
+        with patch.object(role_connect, 'ROOT', self.root), \
+             patch.object(role_connect, 'find_cli', return_value=self.python), \
+             patch.object(role_connect, 'pair', side_effect=bridge.RoomHTTPError(400, 'bad code')):
+            with self.assertRaises(bridge.RoomHTTPError):
+                role_connect.start(args)
+        self.assertFalse((self.root / 'team-address.txt').exists())
+        (self.root / 'team-address.txt').write_text('https://old.example\n', encoding='utf-8')
+        with patch.object(role_connect, 'ROOT', self.root):
+            role_connect.remember_address(ORIGIN)
+        self.assertEqual((self.root / 'team-address.txt').read_text(encoding='utf-8').strip(), ORIGIN)
+
+    def test_codex_npm_shim_uses_native_binary_or_refuses(self):
+        shim_dir = self.root / 'npm'
+        shim_dir.mkdir()
+        (shim_dir / 'codex.cmd').write_text('@echo off\n', encoding='utf-8')
+        with patch.object(role_connect.shutil, 'which', return_value=str(shim_dir / 'codex.cmd')):
+            with self.assertRaisesRegex(RuntimeError, 'codex.exe'):
+                role_connect.find_cli('codex')
+            native = shim_dir / 'node_modules/@openai/codex/vendor/x86_64-pc-windows-msvc/codex/codex.exe'
+            native.parent.mkdir(parents=True)
+            native.write_bytes(b'')
+            self.assertEqual(role_connect.find_cli('codex'), native)
+
+    def test_menu_without_input_names_the_options(self):
+        with patch('builtins.input', side_effect=EOFError), self.assertRaisesRegex(RuntimeError, '--role'):
+            role_connect.choose('역할', role_connect.ROLE_NAMES)
+
+    def test_atomic_write_leaves_no_temp_file_on_failure(self):
+        with self.assertRaises(UnicodeEncodeError):
+            role_connect._write_atomic(self.root / 'x.json', '\ud800')
+        self.assertEqual(list(self.root.glob('.flowroom-*.tmp')), [])
+
     @unittest.skipUnless(os.name == 'nt' and shutil.which('py.exe'), 'Windows Python launcher required')
     def test_real_cmd_launches_role_script(self):
         folder = self.root / '팀원 폴더'

@@ -38,7 +38,10 @@ def choose(title, options):
     for number, key in enumerate(keys, 1):
         print(f'  {number}. {options[key]}')
     while True:
-        answer = input('번호를 입력하세요: ').strip()
+        try:
+            answer = input('번호를 입력하세요: ').strip()
+        except EOFError:
+            raise RuntimeError('입력을 받을 수 없는 환경입니다. --role, --client, --run-id 옵션으로 값을 지정하세요.') from None
         if answer.isdigit() and 1 <= int(answer) <= len(keys):
             return keys[int(answer) - 1]
         print('목록의 번호를 입력하세요.')
@@ -53,7 +56,23 @@ def find_cli(client):
     if not found:
         raise RuntimeError(f'{CLIENT_NAMES[client]} CLI({client})를 찾을 수 없습니다. 설치 후 한 번 열어 로그인하세요. '
                            f'{INSTALL_PAGES[client]}')
-    return Path(found).resolve()
+    path = Path(found).resolve()
+    if client == 'codex' and path.suffix.lower() in ('.cmd', '.bat'):
+        # cmd.exe re-parses a batch shim's arguments and can mangle the JSON -c overrides; use the real binary.
+        native = sorted(path.parent.glob('node_modules/@openai/codex/vendor/*/codex/codex.exe'))
+        if native:
+            return native[0]
+        raise RuntimeError(f'npm 실행 파일({path.name})로는 러너 설정을 안전하게 전달할 수 없습니다. '
+                           f'codex.exe를 설치한 뒤 다시 실행하세요. {INSTALL_PAGES[client]}')
+    return path
+
+
+def remember_address(origin):
+    """Keep the verified room address so the launchers stop asking for it."""
+    path = ROOT / 'team-address.txt'
+    current = path.read_text(encoding='utf-8-sig').strip() if path.is_file() else None
+    if current != origin:
+        path.write_text(origin + '\n', encoding='utf-8')
 
 
 def profile_works(origin, profile):
@@ -89,11 +108,11 @@ def pair(origin, profile, client, role, *, read_code=getpass.getpass):
 
 def _write_atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', encoding='utf-8', newline='\n', dir=path.parent,
-                                     prefix='.flowroom-', suffix='.tmp', delete=False) as file:
-        temporary = Path(file.name)
-        file.write(text)
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix='.flowroom-', suffix='.tmp')
+    temporary = Path(name)
     try:
+        with open(descriptor, 'w', encoding='utf-8', newline='\n') as file:
+            file.write(text)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -188,13 +207,11 @@ def start(args):
     role = args.role or choose('맡을 역할을 고르세요.', ROLE_NAMES)
     client = args.client or choose('사용할 CLI를 고르세요.', CLIENT_NAMES)
     origin = room_address(args.room)
-    address_file = ROOT / 'team-address.txt'
-    if not address_file.exists():
-        address_file.write_text(origin + '\n', encoding='utf-8')
     executable = find_cli(client)
     profile = profile_name(origin, client, role)
     if args.reconnect or not profile_works(origin, profile):
         pair(origin, profile, client, role)
+    remember_address(origin)
     token = bridge.load_profile(profile)['token']
     python = prepare_python()
     role_dir = Path.home() / 'Flowroom' / profile
