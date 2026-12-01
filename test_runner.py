@@ -57,6 +57,47 @@ class RunnerTests(unittest.TestCase):
             runner.follow_all('seat1', [MOCK_PYTHON], str(self.root), request=request, rounds=2)
         self.assertEqual(served, [7, 9, 7, 9])
 
+    def test_follow_all_keeps_serving_other_runs_while_one_cli_works_and_survives_bad_runs(self):
+        import threading
+        release = threading.Event()
+        served, started = [], []
+
+        def request(url, endpoint, data, token, **kwargs):
+            if endpoint.endswith('/read'):
+                return {'runs': [{'id': 5, 'stage': 'work'}, {'id': 6, 'stage': 'work'}, {'id': 7, 'stage': 'review'}]}
+            if endpoint.endswith('/runner_next'):
+                run = data['run_id']
+                served.append(run)
+                if run == 6:
+                    return {'run_id': 6, 'active': 'broken'}  # malformed for this run only -> ValueError
+                if run == 5 and not started:
+                    return {'run_id': 5, 'active': True, 'runnable': True, 'action_key': 'run5:work',
+                            'instruction': '작업', 'task_id': None}
+                return {'run_id': run, 'active': True, 'runnable': False, 'action_key': None}
+            return {'ok': True}
+
+        def slow_execute(self, data):
+            started.append(self.run_id)
+            release.wait(5)
+
+        messages = []
+        with patch('runner.time.sleep'), patch.object(runner.Runner, 'execute', slow_execute):
+            thread = threading.Thread(target=runner.follow_all, args=('seat1', [MOCK_PYTHON], str(self.root)),
+                                      kwargs={'request': request, 'rounds': 4, 'log': messages.append})
+            thread.start()
+            thread.join(3)
+            # Run #5's CLI is still working (follow_all waits for it), yet run #7 was polled every round
+            # and run #6 was skipped instead of stopping the runner.
+            self.assertTrue(thread.is_alive())
+            self.assertEqual(served.count(7), 4)
+            release.set()
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(started, [5])
+        self.assertGreaterEqual(served.count(7), 4)
+        self.assertEqual(served.count(6), 1)
+        self.assertTrue(any('#6' in message for message in messages))
+
     def test_trusted_lan_profile_reaches_runner_transport(self):
         credentials = {'url': 'http://192.168.70.2:7410', 'token': 'not-real', 'trusted_lan': True}
         with patch('bridge.load_profile', return_value=credentials), patch('bridge.build_opener') as opener:

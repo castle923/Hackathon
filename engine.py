@@ -172,7 +172,12 @@ class Engine:
             action, instruction = 'spec', '요청을 읽고 목표·범위·파일·완료 기준을 spec으로 작성하세요.'
         elif active and direct and stage == 'work' and coordinator:
             tasks = list(db.execute('SELECT id,status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
-            if not tasks:
+            orphaned = self._orphaned_tasks(db, run)
+            if orphaned:
+                action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, orphaned))
+                instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
+                               'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
+            elif not tasks:
                 action, instruction, discriminator = 'delegate', '명세를 연결된 Builder(sub agent)에게 겹치지 않는 경로로 배정하세요.', 'empty'
             elif all(t['status'] == 'done' for t in tasks):
                 action, instruction = 'candidate', 'room_candidate_build → room_verify → room_candidate 순서로 결과를 취합해 검토를 여세요.'
@@ -276,7 +281,7 @@ class Engine:
                 'actor':{'seat':seat, 'role':role, 'provider':provider}, 'context':{'topic':row['topic'], 'stage':stage, 'round':row['round'], 'candidate':row['candidate'], 'prepared_candidate':prepared_candidate, 'base_artifact':row['base_artifact'], 'receipt':receipt, 'references':references, 'own_tasks':own_tasks, 'question':dict(pending) if pending else (dict(answered) if answered and answered['stage'] == stage and answered['round'] == row['round'] else None)}}
 
     def _event(self, db, run, seat, role, provider, kind, body):
-        allowed = {'start': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'cancel': set(), 'stop': set()}
+        allowed = {'start': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'cancel': set(), 'stop': set()}
         payload = {k: v for k, v in body.items() if k in allowed.get(kind, set())}
         canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         if len(canonical.encode()) > 24000:
@@ -407,6 +412,24 @@ class Engine:
             elif kind == 'spec':
                 db.execute("UPDATE runs SET stage='work' WHERE id=?", (run,))
             return {'event_id': eid}
+        if action == 'delegate' and data.get('task_id') is not None:
+            # Reassign a waiting top-level task, e.g. after its seat was revoked from the dashboard.
+            if not direct or not coordinator:
+                raise PermissionError('직접 요청 실행의 main만 작업 담당자를 바꿀 수 있습니다.')
+            if row['stage'] != 'work':
+                raise RuntimeError('작업 배정 단계가 아닙니다.')
+            if set(data) - {'run_id', 'request_id', 'task_id', 'assignee', 'provider'}:
+                raise ValueError('다시 배정할 때는 task_id, assignee, provider만 지정합니다.')
+            tid, assignee, target = data['task_id'], data.get('assignee'), data.get('provider')
+            if type(tid) is not int or tid < 1 or type(assignee) is not int or assignee not in range(1, 5) or target not in ('codex', 'claude'):
+                raise ValueError('task_id, 담당자 또는 제공자가 잘못되었습니다.')
+            task = db.execute('SELECT * FROM tasks WHERE id=? AND run_id=?', (tid, run)).fetchone()
+            if not task or task['parent_id'] is not None or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
+                raise RuntimeError('대기 중인 상위 작업만 다시 배정할 수 있습니다.')
+            db.execute("UPDATE tasks SET assignee=?,provider=?,status='pending',lease=NULL,expires=NULL WHERE id=?", (assignee, target, tid))
+            eid = self._event(db, run, seat, role, provider, action, {'task_id': tid, 'title': task['title'], 'paths': json.loads(task['paths']),
+                                                                       'assignee': assignee, 'provider': target, 'reassigned': True})
+            return {'task_id': tid, 'event_id': eid}
         if action == 'delegate':
             if row['stage'] != 'work':
                 raise RuntimeError('작업 배정 단계가 아닙니다.')
@@ -588,13 +611,36 @@ class Engine:
         raise ValueError('알 수 없는 작업입니다.')
 
     def revoke(self, seat):
-        if type(seat) is not int or seat not in range(1, 5):
+        # Seat 0 is the central Main Agent: it holds no tasks, so only its activity is cleared.
+        if type(seat) is not int or seat not in range(0, 5):
             raise ValueError('참여자가 잘못되었습니다.')
         with closing(self.connect()) as db:
             db.execute('BEGIN IMMEDIATE')
+            orphaned = {}
+            for task in db.execute("SELECT t.id,t.run_id FROM tasks t JOIN runs r ON r.id=t.run_id WHERE t.assignee=? AND t.status!='done' "
+                                   "AND r.stage NOT IN ('accepted','blocked','cancelled')", (seat,)):
+                orphaned.setdefault(task['run_id'], []).append(task['id'])
             db.execute("UPDATE tasks SET status='pending',lease=NULL,expires=NULL WHERE assignee=? AND status='claimed'", (seat,))
             db.execute('DELETE FROM activities WHERE seat=?', (seat,))
+            # Record the orphaned tasks so the run's coordinator can see them and reassign them.
+            for run, ids in orphaned.items():
+                self._event(db, run, 0, 'host', 'local', 'revoke', {'seat': seat, 'task_ids': sorted(ids)})
             db.commit()
+
+    @staticmethod
+    def _orphaned_tasks(db, run):
+        """Pending top-level tasks of a revoked seat that have not been reassigned since."""
+        orphaned = set()
+        for event in db.execute("SELECT kind,body FROM events WHERE run_id=? AND kind IN ('revoke','delegate') ORDER BY id", (run,)):
+            body = json.loads(event['body'])
+            if event['kind'] == 'revoke':
+                orphaned |= set(body.get('task_ids', []))
+            elif body.get('reassigned'):
+                orphaned.discard(body.get('task_id'))
+        if not orphaned:
+            return []
+        return [t['id'] for t in db.execute("SELECT id,parent_id,status FROM tasks WHERE run_id=? ORDER BY id", (run,))
+                if t['id'] in orphaned and t['parent_id'] is None and t['status'] == 'pending']
 
     def stop(self, run_id):
         if type(run_id) is not int or run_id < 1:

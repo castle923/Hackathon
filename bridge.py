@@ -186,7 +186,7 @@ HELP = {
     'test_report': 'Tester: run_id, request_id, artifact, evidence, passed, sentences를 제출합니다. 검증된 현재 후보의 시험 영수증을 사용하세요.',
     'docs_publish': 'Docs: run_id, request_id, artifact, markdown으로 채택할 후보의 실행·인수 문서를 제출합니다.',
     'post': 'run_id, request_id, kind, sentences, refs; review/reply는 artifact, review는 verdict도 지정합니다.',
-    'delegate': 'run_id, request_id, title, paths, assignee, provider; 하위 배정은 parent_id와 lease가 필요합니다.',
+    'delegate': 'run_id, request_id, title, paths, assignee, provider; 하위 배정은 parent_id와 lease가 필요합니다. 직접 요청 실행의 main은 run_id, request_id, task_id, assignee, provider로 대기 중인 작업을 다른 Builder에게 다시 배정합니다.',
     'claim': 'builder가 run_id, request_id, task_id로 작업을 획득합니다.',
     'renew': 'builder가 run_id, request_id, task_id, lease로 임대를 갱신합니다.',
     'submit': 'builder가 run_id, request_id, task_id, lease, artifact SHA-256, sentences를 제출합니다.',

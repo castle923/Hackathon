@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -401,6 +402,8 @@ class Runner:
 
 
 CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
+# Errors confined to one run: bad server data, a corrupt state file, a local file problem.
+PER_RUN_ERRORS = (RuntimeError, ValueError, OSError)
 
 
 def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=bridge.request, log=None, rounds=None):
@@ -408,49 +411,78 @@ def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=br
     log = log or (lambda message: None)
     credentials = bridge.load_profile(profile)
     transport = {'trusted_lan': True} if credentials.get('trusted_lan') is True else {}
-    runners, skipped = {}, set()
+    runners, workers, skipped = {}, {}, set()
+
+    def give_up(run_id, runner, error):
+        # One broken run must not stop the others; it is left for manual recovery.
+        skipped.add(run_id)
+        log(f'실행 #{run_id}을 건너뜁니다: {error}')
+        if runner is not None:
+            try:
+                runner.presence('error')
+            except Exception:
+                pass
+
+    def work(run_id, runner, data):
+        try:
+            runner.execute(data)
+        except PER_RUN_ERRORS as error:
+            if not is_transient(error):
+                give_up(run_id, runner, error)
+
     with profile_lock(profile):
         log('진행 중인 모든 실행을 따라갑니다. 내 차례가 오면 CLI를 자동으로 시작합니다. 종료: Ctrl+C')
-        while rounds is None or rounds > 0:
-            if rounds is not None:
-                rounds -= 1
-            try:
-                runs = request(credentials['url'], '/api/call/read', {'after': 0, 'limit': 1}, credentials['token'],
-                               **transport).get('runs')
-            except RuntimeError as error:
-                if not is_transient(error):
-                    raise
-                time.sleep(poll)
-                continue
-            if not isinstance(runs, list):
-                raise ValueError('협업방 실행 목록을 읽을 수 없습니다.')
-            open_ids = sorted(r['id'] for r in runs if isinstance(r, dict) and type(r.get('id')) is int
-                              and r.get('stage') not in CLOSED_STAGES)
-            for run_id in open_ids:
-                if run_id in skipped:
-                    continue
-                runner = runners.get(run_id)
-                if runner is None:
-                    runner = runners[run_id] = Runner(profile, run_id, argv, cwd, poll=poll, timeout=timeout,
-                                                      retries=retries, request=request, log=log)
+        finished = False
+        try:
+            while rounds is None or rounds > 0:
+                if rounds is not None:
+                    rounds -= 1
                 try:
-                    data = runner.idle_next()
+                    runs = request(credentials['url'], '/api/call/read', {'after': 0, 'limit': 1}, credentials['token'],
+                                   **transport).get('runs')
+                except RuntimeError as error:
+                    if not is_transient(error):
+                        raise
+                    time.sleep(poll)
+                    continue
+                if not isinstance(runs, list):
+                    raise ValueError('협업방 실행 목록을 읽을 수 없습니다.')
+                open_ids = sorted(r['id'] for r in runs if isinstance(r, dict) and type(r.get('id')) is int
+                                  and r.get('stage') not in CLOSED_STAGES)
+                for run_id in open_ids:
+                    worker = workers.get(run_id)
+                    if run_id in skipped or (worker is not None and worker.is_alive()):
+                        continue  # a busy run is watched by its own worker
+                    runner = runners.get(run_id)
+                    try:
+                        if runner is None:
+                            runner = runners[run_id] = Runner(profile, run_id, argv, cwd, poll=poll, timeout=timeout,
+                                                              retries=retries, request=request, log=log)
+                        data = runner.idle_next()
+                    except PER_RUN_ERRORS as error:
+                        if not is_transient(error):
+                            give_up(run_id, runner, error)
+                        continue
                     if data['active'] and data['runnable']:
                         log(f'실행 #{run_id}에서 내 차례입니다.')
-                        runner.execute(data)
-                except RuntimeError as error:
-                    if is_transient(error):
-                        continue
-                    # One broken run must not stop the others; it is left for manual recovery.
-                    skipped.add(run_id)
-                    log(f'실행 #{run_id}을 건너뜁니다: {error}')
-                    try:
-                        runner.presence('error')
-                    except Exception:
-                        pass
-            for run_id in set(runners) - set(open_ids):
-                del runners[run_id]
-            time.sleep(poll)
+                        # Each turn runs in its own thread so a long CLI turn does not hold up other runs.
+                        workers[run_id] = threading.Thread(target=work, args=(run_id, runner, data), daemon=True,
+                                                           name=f'run-{run_id}')
+                        workers[run_id].start()
+                for run_id in set(runners) - set(open_ids):
+                    if not (workers.get(run_id) and workers[run_id].is_alive()):
+                        runners.pop(run_id, None)
+                        workers.pop(run_id, None)
+                time.sleep(poll)
+            finished = True
+        finally:
+            if not finished:
+                # Ctrl+C or a fatal error: stop the CLIs still working so none is left behind.
+                for run_id, worker in workers.items():
+                    if worker.is_alive():
+                        runners[run_id].interrupt()
+            for worker in workers.values():
+                worker.join(None if finished else 10)
 
 
 def main():

@@ -407,7 +407,8 @@ class Handler(BaseHTTPRequestHandler):
                 seat = data.get("seat")
                 if set(data) != {"seat"} or type(seat) is not int or seat not in (0, *SEATS):
                     raise AuthError("invalid_seat")
-                self.send_json(200, auth.revoke_main() if seat == 0 else auth.revoke(seat, self.server.engine.revoke))
+                self.send_json(200, auth.revoke_main(self.server.engine.revoke) if seat == 0
+                               else auth.revoke(seat, self.server.engine.revoke))
             elif path == "/api/host-main-code":
                 if self.single_header("Authorization") is not None:
                     raise AuthError("local_admin_only", 403)

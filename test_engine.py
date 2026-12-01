@@ -268,6 +268,40 @@ class EngineTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.call(0, 'builder', 'claude', 'read')
 
+    def test_revoked_seat_tasks_are_reported_and_main_reassigns_them(self):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        claimed = self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='구현', paths=['a.py'], assignee=3, provider='claude')['task_id']
+        waiting = self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='시험', paths=['t.py'], assignee=3, provider='claude')['task_id']
+        self.call(3, 'builder', 'claude', 'claim', run_id=self.run, task_id=claimed)
+        # The host kicks seat 3 from the dashboard: both its tasks are now orphaned.
+        self.engine.revoke(3)
+        events = self.call(0, 'main', 'gemini', 'read', run_id=self.run)['events']
+        self.assertEqual([e['body']['task_ids'] for e in events if e['kind'] == 'revoke'], [[claimed, waiting]])
+        job = self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+        self.assertTrue(job['runnable'])
+        self.assertIn(f'#{claimed}', job['instruction'])
+        # Only Main of a direct run may reassign, and only waiting top-level tasks.
+        with self.assertRaises(PermissionError):
+            self.call(4, 'planner', 'gemini', 'delegate', run_id=self.run, task_id=claimed, assignee=2, provider='codex')
+        for task in (claimed, waiting):
+            self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=task, assignee=2, provider='codex')
+        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        lease = self.call(2, 'builder', 'codex', 'claim', run_id=self.run, task_id=claimed)['lease']
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=claimed, assignee=1, provider='claude')
+        self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=claimed, lease=lease, artifact='a'*64, sentences=one)
+
+    def test_revoking_main_agent_clears_its_activity(self):
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'activity', run_id=self.run, state='working')
+        self.engine.revoke(0)
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'state.db')) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM activities WHERE seat=0').fetchone()[0], 0)
+        with self.assertRaises(ValueError):
+            self.engine.revoke(5)
+
 
 if __name__ == '__main__':
     unittest.main()
