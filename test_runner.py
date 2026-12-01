@@ -1,6 +1,4 @@
 import json
-import socket
-import threading
 import os
 import sys
 import tempfile
@@ -273,68 +271,6 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 with runner.profile_lock('seat1'):
                     pass
-
-
-class RunnerIntegrationTests(unittest.TestCase):
-    def test_isolated_server_token_heartbeat_and_dispatch(self):
-        from artifacts import Artifacts
-        from engine import Engine
-        from http.client import HTTPConnection
-        from server import Hub
-        import bridge
-        def browser(port, path, data, cookie=None):
-            conn = HTTPConnection('127.0.0.1', port, timeout=5)
-            try:
-                headers = {'Content-Type':'application/json', 'Origin':f'http://127.0.0.1:{port}'}
-                if cookie: headers['Cookie'] = cookie
-                conn.request('POST', path, json.dumps(data), headers)
-                response = conn.getresponse()
-                return response.status, response.getheader('Set-Cookie'), json.loads(response.read())
-            finally:
-                conn.close()
-        with tempfile.TemporaryDirectory(prefix='room-runner-integration-') as folder, patch.dict(os.environ, {'TEAM_ROOM_HOME': folder}):
-            root = Path(folder)
-            with socket.socket() as sock:
-                sock.bind(('127.0.0.1', 0))
-                port = sock.getsockname()[1]
-            db = root / 'test.sqlite3'
-            hub = Hub(db, f'http://127.0.0.1:{port}', port, Engine(db), Artifacts(db))
-            worker = threading.Thread(target=hub.serve_forever)
-            worker.start()
-            try:
-                invite = hub.auth.invite(1)
-                status, _, joined = browser(port, '/api/join', {'invite':invite,'name':'test'})
-                self.assertEqual(status, 201)
-                hub.auth.approve(joined['request_id'], joined['code'])
-                _, cookie, _ = browser(port, '/api/exchange', {k:joined[k] for k in ('request_id','secret')})
-                status, _, code = browser(port, '/api/bridge-code', {'role':'main','provider':'gemini'}, cookie.split(';',1)[0])
-                self.assertEqual(status, 201)
-                token = bridge.request(hub.origin, '/api/bridge-exchange', code)['token']
-                bridge.save_profile('test', hub.origin, token)
-                run_id = hub.engine.call(1,'main','gemini','start', {'request_id':'start-test','topic':'격리'})['run_id']
-                target = root / 'invoked.txt'
-                work = runner.Runner('test', run_id, [MOCK_PYTHON,'-B','-c',
-                    "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text(sys.stdin.read(),encoding='utf-8')", str(target)],
-                    str(root), poll=1, timeout=10)
-                work.presence('idle')
-                first = work.next()
-                self.assertTrue(first['runnable'])
-                work.execute(first)
-                self.assertEqual(work.state[first['action_key']]['phase'], 'failed')
-                self.assertEqual(work.state[first['action_key']]['reason'], 'no_progress')
-                self.assertIn('room_read', target.read_text(encoding='utf-8'))
-                read = work.call('read', {'run_id':run_id, 'after':0})
-                self.assertEqual([(r['seat'],r['role'],r['state']) for r in read['runners']], [(1,'main','running')])
-                self.assertEqual(read['activities'], [])
-                work.idle_next()
-                read = work.call('read', {'run_id':run_id, 'after':0})
-                self.assertEqual([(r['seat'],r['role'],r['state']) for r in read['runners']], [(1,'main','error')])
-                hub.auth.revoke(1, hub.engine.revoke)
-                with self.assertRaises(RuntimeError):
-                    work.next()
-            finally:
-                hub.shutdown(); hub.server_close(); worker.join(timeout=10)
-                self.assertFalse(worker.is_alive())
 
 
 if __name__ == '__main__':

@@ -1,9 +1,0 @@
-[Unit]
-Description=Flowroom TLS passthrough to the SSH reverse tunnel
-Requires=public-relay.socket
-After=public-relay.socket
-
-[Service]
-Type=notify
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:17443
-DynamicUser=yes

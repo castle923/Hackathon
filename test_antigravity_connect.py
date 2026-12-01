@@ -25,6 +25,11 @@ class ConnectTest(unittest.TestCase):
         with patch.object(launch, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
             self.assertEqual(launch.room_address(), self.origin)
 
+    def test_public_kit_prompts_for_team_address(self):
+        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', return_value=self.origin + '/') as prompt:
+            self.assertEqual(launch.room_address(), self.origin)
+            prompt.assert_called_once()
+
     def test_first_consent_then_reuse_readable_profile(self):
         with patch.object(launch, 'browser_pair', return_value=(2, 'fixture')) as pair, \
              patch.object(bridge, 'request', return_value={'runs': []}) as read:
