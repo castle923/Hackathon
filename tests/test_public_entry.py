@@ -19,7 +19,7 @@ from artifacts import Artifacts
 from engine import Engine
 import ip_share
 from server import Hub
-from test_ip_transport import LoopbackHTTPS, make_test_certificate, x509
+from tests.test_ip_transport import LoopbackHTTPS, make_test_certificate, x509
 
 
 @unittest.skipUnless(os.name == "nt" and x509 is not None, "requires Windows and installed cryptography")
