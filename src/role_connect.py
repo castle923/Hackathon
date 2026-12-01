@@ -23,7 +23,7 @@ COMMON_TOOLS = ['room_read', 'room_next', 'room_activity', 'room_ask', 'room_wai
 ROLE_TOOLS = {
     'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit'],
     'reviewer': ['room_artifact_get', 'room_post'],
-    'tester': ['room_verify', 'room_test_report'],
+    'tester': ['room_artifact_get', 'room_verify', 'room_test_report'],
     'docs': ['room_artifact_get', 'room_docs_publish'],
 }
 ROLE_NAMES = {'builder': 'Builder · 구현', 'reviewer': 'Reviewer · 검토', 'tester': 'Tester · 시험', 'docs': 'Docs · 문서'}

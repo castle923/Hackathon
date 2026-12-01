@@ -12,8 +12,7 @@ REPO = ROOT.parent
 CLIENT_FILES = {name: ROOT / name for name in
                 ['Antigravity-연결.cmd', 'antigravity_connect.py', 'CLI-역할-연결.cmd', 'role_connect.py',
                  'agy_runtime.py', 'agy_pairing.py', 'bridge.py', 'runner.py', 'requirements.txt']}
-CLIENT_FILES['DESIGN.md'] = REPO / 'docs' / 'DESIGN.md'
-CLIENT_FILES['README.md'] = REPO / 'docs' / 'TEAM_SETUP.md'
+CLIENT_FILES['README.md'] = REPO / 'README.md'
 
 
 def build_zip(target, prefix, files):
