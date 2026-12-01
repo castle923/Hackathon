@@ -37,6 +37,8 @@ def main():
     parser.add_argument('--src', required=True, type=Path)
     parser.add_argument('--minutes', type=int, default=45)
     parser.add_argument('--record', type=Path, default=Path(__file__).resolve().parent / 'records')
+    parser.add_argument('--watch', type=int, default=0, metavar='SECONDS',
+                        help='관리자 화면 주소를 출력하고 이 시간만큼 기다린 뒤 요청을 보냄 (대시보드 시연용)')
     args = parser.parse_args()
     src = args.src.resolve()
     sys.path.insert(0, str(src))
@@ -110,6 +112,10 @@ def main():
             argv = role_connect.cli_argv(client, role_connect.find_cli(client), role, config, entry, role_dir)
             spawn(profile, runner + ['--profile', profile, '--cwd', str(role_dir), '--argv-json', json.dumps(argv)], src)
         note('Main·Builder 2·Tester·Reviewer 러너 시작')
+        if args.watch:
+            # One-time local admin entry for watching the test room's dashboard; printed only, never recorded.
+            print(f'관리자 화면 {URL}/#admin={auth.admin_code()}', flush=True)
+            time.sleep(args.watch)
 
         runs = set()
         for seat, topic in PERSPECTIVES.items():
