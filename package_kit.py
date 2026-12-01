@@ -7,8 +7,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parent
-CLIENT_FILES = ['Antigravity-연결.cmd', 'antigravity_connect.py', 'agy_runtime.py', 'agy_pairing.py',
-                'bridge.py', 'runner.py', 'requirements.txt', 'DESIGN.md']
+CLIENT_FILES = ['Antigravity-연결.cmd', 'antigravity_connect.py', 'CLI-역할-연결.cmd', 'role_connect.py',
+                'agy_runtime.py', 'agy_pairing.py', 'bridge.py', 'runner.py', 'requirements.txt', 'DESIGN.md']
 
 
 def build_zip(filename, prefix, files, extras=None):

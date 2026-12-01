@@ -17,7 +17,8 @@ class RunnerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix='room-runner-test-')
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
-        self.env = patch.dict(os.environ, {'TEAM_ROOM_HOME': str(self.root)})
+        # Mock CLIs read stdin as UTF-8 like the real Codex and Claude Code CLIs.
+        self.env = patch.dict(os.environ, {'TEAM_ROOM_HOME': str(self.root), 'PYTHONIOENCODING': 'utf-8'})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.profile = patch('bridge.load_profile', return_value={'url': 'http://127.0.0.1:1', 'token': 'not-real'})
@@ -265,6 +266,52 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'uncertain')
         with self.assertRaisesRegex(RuntimeError, '불명확'):
             work.execute(self.instruction)
+
+    def test_prompt_reaches_cli_as_utf8(self):
+        target = self.root / 'raw.bin'
+        code = "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+        self.instruction['instruction'] = '한글 지시 🙂'
+        def progressed(url, endpoint, data, token):
+            if endpoint.endswith('/runner_next') and target.exists():
+                return {'run_id': 7, 'active': True, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code, str(target)], str(self.root), poll=1,
+                             timeout=10, request=progressed)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'done')
+        self.assertIn('한글 지시 🙂', target.read_bytes().decode('utf-8'))
+
+    def test_transient_drop_while_cli_works_does_not_stop_it(self):
+        target = self.root / 'finished'
+        drops = iter([bridge.TemporaryTransportError('서버에 연결할 수 없습니다.')] * 2)
+        def flaky(url, endpoint, data, token):
+            if endpoint.endswith('/runner_presence') and data['state'] == 'running':
+                try:
+                    raise next(drops)
+                except StopIteration:
+                    pass
+            if endpoint.endswith('/runner_next') and target.exists():
+                return {'run_id': 7, 'active': True, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        code = "import pathlib,sys,time; sys.stdin.read(); time.sleep(.5); pathlib.Path(sys.argv[1]).touch()"
+        messages = []
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code, str(target)], str(self.root), poll=1,
+                             timeout=10, request=flaky, log=messages.append)
+        with patch('runner.time.sleep'):
+            work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'done')
+        self.assertTrue(any('다시 시도' in message for message in messages))
+
+    def test_status_is_reported_and_exhausted_action_is_explained_once(self):
+        messages = []
+        work = self.make('pass', log=messages.append)
+        work.execute(self.instruction)
+        self.assertIn(runner.PHASE_MESSAGES['running'], messages)
+        self.assertIn(runner.PHASE_MESSAGES['failed'], messages)
+        messages.clear()
+        work.execute(self.instruction)
+        work.execute(self.instruction)
+        self.assertEqual(len([message for message in messages if '자동으로 다시 시작하지 않습니다' in message]), 1)
 
     def test_profile_lock_is_exclusive(self):
         with runner.profile_lock('seat1'):
