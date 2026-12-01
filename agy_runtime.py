@@ -133,11 +133,14 @@ def _install_agy() -> Path:
     return executable
 
 
-def prepare_agy() -> Path:
+def prepare_agy(assume_yes=False) -> Path:
     """Find a usable CLI, or offer to install Google's verified Windows binary."""
     agy = _find_agy()
     if agy:
         return agy
+    if assume_yes:
+        print('Google 서버에서 Windows CLI를 받아 SHA-512를 확인합니다.')
+        return _install_agy()
 
     error = f'Antigravity CLI(agy.exe)를 찾거나 실행할 수 없습니다. Windows 설치 안내: {INSTALL_PAGE}'
     if sys.stdin.isatty():

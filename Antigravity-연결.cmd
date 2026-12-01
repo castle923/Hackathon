@@ -15,7 +15,7 @@ call :findPython
 if not defined roomPython goto pythonHelp
 
 :launch
-"%roomPython%" %roomPyArgs% -B -X utf8 antigravity_connect.py
+"%roomPython%" %roomPyArgs% -B -X utf8 antigravity_connect.py %*
 set "roomExit=%errorlevel%"
 popd
 if not "%roomExit%"=="0" pause

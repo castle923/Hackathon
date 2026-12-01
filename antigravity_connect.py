@@ -52,7 +52,7 @@ def connect(origin, profile, reconnect):
     print(f'Gemini {seat:02d} Planner가 협업방에 연결되었습니다.', flush=True)
 
 
-def start(origin, workspace=None, reconnect=False):
+def start(origin, workspace=None, reconnect=False, assume_yes=False):
     room_id = hashlib.sha256(origin.encode('utf-8')).hexdigest()[:16]
     profile = 'agy-planner-' + room_id
     folder = workspace if workspace is not None else Path.home() / 'Flowroom' / room_id
@@ -63,7 +63,7 @@ def start(origin, workspace=None, reconnect=False):
             folder.mkdir(parents=True, exist_ok=True)
         elif not folder.is_dir():
             raise ValueError('Antigravity에서 열 기존 프로젝트 폴더를 지정하세요.')
-        executable = prepare_agy()
+        executable = prepare_agy(assume_yes)
         python = prepare_python()
         configure_workspace(folder, python, profile)
         connect(origin, profile, reconnect)
@@ -77,11 +77,12 @@ def main():
     parser.add_argument('--room', help='팀 HTTPS 주소')
     parser.add_argument('--workspace', type=Path, help='Antigravity로 열 작업 폴더')
     parser.add_argument('--reconnect', action='store_true', help='저장된 연결 대신 브라우저에서 좌석을 다시 인증')
+    parser.add_argument('--yes', action='store_true', help='Antigravity CLI가 없으면 묻지 않고 공식 설치')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('이 더블클릭 실행기는 Windows용입니다.')
     try:
-        return start(room_address(args.room), args.workspace, args.reconnect)
+        return start(room_address(args.room), args.workspace, args.reconnect, args.yes)
     except (KeyboardInterrupt, EOFError):
         print('연결을 취소했습니다.', file=sys.stderr)
         return 1
