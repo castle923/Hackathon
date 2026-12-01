@@ -69,6 +69,13 @@ Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, 
 - **공인 IP 공유**는 처음 한 번 열리는 창에서 공인 IP·포트를 확인하고 Let's Encrypt 약관에 `PUBLIC`으로 직접 동의합니다. 그 뒤로는 저장된 동의(`ip-share.json`의 `accepted_terms`)로 창 없이 다시 엽니다. 공유기에서 외부 TCP 80 → 이 PC 80, 외부 443 → 이 PC 443 전달과 Windows 방화벽 허용이 필요합니다.
 - 필요 없는 구성 요소는 `--no-lan`, `--no-share`, `--no-main`으로 끕니다.
 
+### 처음부터 다시 세팅하기
+
+1. 기존 연결을 모두 끊습니다. 관리자 화면 **좌석 연결 끊기**에서 0(Main)~4번을 차례로 끊거나, 호스트 폴더에서 `py -3 server.py --db .room-state\room.sqlite3 revoke <좌석>`을 실행합니다.
+2. `host-start.cmd`로 호스트를 시작합니다. 끊긴 Main은 자동으로 다시 연결됩니다.
+3. 좌석마다 사전 승인 초대 코드를 발급합니다: 관리자 화면 **초대**, 또는 `py -3 server.py --db .room-state\room.sqlite3 invite <좌석> --preapproved`. 코드는 20분간 1회 유효합니다.
+4. 각자 협업방 주소에서 초대 코드로 좌석에 입장한 뒤 4장의 팀원 접속 순서대로 Gemini Planner와 맡은 역할을 연결합니다. 호스트도 좌석 하나를 맡으면 같은 방법으로 연결합니다.
+
 ### 관리자 화면에서 하는 일
 
 - **초대**: 좌석별 초대 코드를 발급해 팀원에게 주소와 함께 전달합니다.
@@ -98,7 +105,7 @@ Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, 
    ```
 
    같은 Wi-Fi 주소(`http://192.168.x.x:7410`)는 한 번 신뢰 여부를 묻습니다. `--trusted-lan`을 붙이면 묻지 않습니다. 잘못 연결했으면 `--reconnect`로 다시 연결합니다.
-4. 요청은 Antigravity에서 보냅니다: “team_room의 room_start로 topic=`<요청 내용>`을 보내 줘.” 확인은 “room_read로 실행 목록을 읽어 줘”, “실행 N에 room_next를 호출해 줘”로 합니다.
+4. 요청은 Antigravity에서 보냅니다. 실행기는 터미널 Antigravity CLI(작업 폴더의 `.agents\mcp_config.json`)와 Antigravity 데스크톱 앱(전역 `%USERPROFILE%\.gemini\config\mcp_config.json`) 모두에 `team_room`을 등록하므로 어느 쪽에서든 요청할 수 있습니다. 데스크톱 앱이 이미 열려 있었다면 다시 시작합니다. 예: “team_room의 room_start로 topic=`<요청 내용>`을 보내 줘.” 확인은 “room_read로 실행 목록을 읽어 줘”, “실행 N에 room_next를 호출해 줘”로 합니다.
 
 계정 비밀번호와 초대·연결 코드는 본인이 입력창에 직접 입력합니다. 모델 호출은 각자의 계정과 한도를 사용합니다.
 

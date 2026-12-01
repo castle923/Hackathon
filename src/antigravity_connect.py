@@ -8,7 +8,7 @@ import sys
 
 import bridge
 from agy_pairing import browser_pair
-from agy_runtime import configure_workspace, launch_agy, prepare_agy, prepare_python
+from agy_runtime import configure_app, configure_workspace, launch_agy, prepare_agy, prepare_python
 from runner import profile_lock
 
 
@@ -98,6 +98,12 @@ def start(origin, workspace=None, reconnect=False, assume_yes=False, with_code=F
         executable = prepare_agy(assume_yes)
         python = prepare_python()
         configure_workspace(folder, python, profile)
+        try:
+            app_config = configure_app(python, profile)
+            print(f'Antigravity 앱에도 team_room을 등록했습니다. {app_config}', flush=True)
+        except (ValueError, OSError, RuntimeError) as error:
+            # The CLI still works; only the desktop app keeps its own setting.
+            print(f'Antigravity 앱 설정은 바꾸지 않았습니다. {error}', flush=True)
         connect(origin, profile, reconnect, with_code)
         print('Antigravity를 엽니다. 처음이면 본인의 Google 계정으로 로그인하세요. '
               '/mcp에서 team_room을 확인할 수 있습니다.', flush=True)
