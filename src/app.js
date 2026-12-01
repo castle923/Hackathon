@@ -1507,7 +1507,12 @@ function renderAgentMap(live) {
       motion = accepted ? "done" : "unknown";
       label = `${stages[run.stage]} · 실행 종료`;
     } else if (run && node === "main") {
-      label = mainEvents.length ? "조정 기록 있음" : "분배 대기";
+      // The central Main Agent reports as seat 0; its runner shows "running" while its CLI works on this run.
+      const mainReport = activities.find((a) => a.seat === 0 && a.role === "main" && ["thinking", "working", "waiting"].includes(a.state));
+      const mainRunning = (state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running");
+      motion = mainReport?.state ?? (mainRunning ? "working" : "waiting");
+      nodeState = mainReport || mainRunning ? "active" : "idle";
+      label = mainReport ? `${motionLabels[motion]} · Main 보고` : mainRunning ? "작업 중 · Main 러너 실행" : mainEvents.length ? "조정 기록 있음" : "분배 대기";
     } else if (run) {
       nodeState = data.state;
       motion = data.reported?.state ?? (data.lease ? "working" : "unknown");

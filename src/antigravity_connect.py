@@ -39,7 +39,30 @@ def check_profile(origin, token):
         raise ValueError('이 주소에서 협업방 실행 목록을 확인할 수 없습니다.')
 
 
-def connect(origin, profile, reconnect):
+def code_pair(origin, read_code=None):
+    """Pair with a Planner code issued from the seat's 'CLI 연결 코드' panel, without browser approval."""
+    if read_code is None:
+        import getpass
+        read_code = lambda: getpass.getpass('좌석 화면 CLI 연결 코드(Planner · Gemini)에서 발급한 코드: ')
+    code = read_code().strip()
+    if not code:
+        raise ValueError('연결 코드가 필요합니다.')
+    result = bridge.request(origin, '/api/bridge-exchange', {'code': code})
+    token = result.get('token')
+    if not isinstance(token, str) or not token:
+        raise ValueError('협업방이 유효한 연결 토큰을 반환하지 않았습니다.')
+    if (result.get('role'), result.get('provider')) not in ((None, None), ('planner', 'gemini')):
+        raise ValueError('Planner · Gemini로 발급한 코드가 아닙니다. 좌석 화면에서 역할과 클라이언트를 확인하세요.')
+    return result.get('seat'), token
+
+
+def connect(origin, profile, reconnect, with_code=False):
+    if with_code:
+        seat, token = code_pair(origin)
+        check_profile(origin, token)
+        bridge.save_profile(profile, origin, token)
+        print(f'Gemini {seat:02d} Planner가 협업방에 연결되었습니다.' if isinstance(seat, int) else 'Gemini Planner가 협업방에 연결되었습니다.', flush=True)
+        return
     if not reconnect:
         try:
             previous = bridge.load_profile(profile)
@@ -53,14 +76,15 @@ def connect(origin, profile, reconnect):
             except bridge.RoomHTTPError as error:
                 if error.status not in (401, 403):
                     raise
-    print('브라우저에서 팀원 좌석으로 입장한 뒤 “Gemini Planner 연결 승인”을 누르세요.', flush=True)
+    print('브라우저에서 팀원 좌석으로 입장한 뒤 “Gemini Planner 연결 승인”을 누르세요. '
+          '브라우저 승인이 어려우면 Ctrl+C 후 --code로 다시 실행해 좌석 화면의 CLI 연결 코드를 붙여넣을 수 있습니다.', flush=True)
     seat, token = browser_pair(origin)
     check_profile(origin, token)
     bridge.save_profile(profile, origin, token)
     print(f'Gemini {seat:02d} Planner가 협업방에 연결되었습니다.', flush=True)
 
 
-def start(origin, workspace=None, reconnect=False, assume_yes=False):
+def start(origin, workspace=None, reconnect=False, assume_yes=False, with_code=False):
     room_id = hashlib.sha256(origin.encode('utf-8')).hexdigest()[:16]
     profile = 'agy-planner-' + room_id
     folder = workspace if workspace is not None else Path.home() / 'Flowroom' / room_id
@@ -74,7 +98,7 @@ def start(origin, workspace=None, reconnect=False, assume_yes=False):
         executable = prepare_agy(assume_yes)
         python = prepare_python()
         configure_workspace(folder, python, profile)
-        connect(origin, profile, reconnect)
+        connect(origin, profile, reconnect, with_code)
         print('Antigravity를 엽니다. 처음이면 본인의 Google 계정으로 로그인하세요. '
               '/mcp에서 team_room을 확인할 수 있습니다.', flush=True)
         return launch_agy(executable, folder)
@@ -86,11 +110,12 @@ def main():
     parser.add_argument('--workspace', type=Path, help='Antigravity로 열 작업 폴더')
     parser.add_argument('--reconnect', action='store_true', help='저장된 연결 대신 브라우저에서 좌석을 다시 인증')
     parser.add_argument('--yes', action='store_true', help='Antigravity CLI가 없으면 묻지 않고 공식 설치')
+    parser.add_argument('--code', action='store_true', help='브라우저 승인 대신 좌석 화면의 CLI 연결 코드(Planner · Gemini)로 연결')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('이 더블클릭 실행기는 Windows용입니다.')
     try:
-        return start(room_address(args.room), args.workspace, args.reconnect, args.yes)
+        return start(room_address(args.room), args.workspace, args.reconnect, args.yes, args.code)
     except (KeyboardInterrupt, EOFError):
         print('연결을 취소했습니다.', file=sys.stderr)
         return 1

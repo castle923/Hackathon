@@ -89,6 +89,8 @@ Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, 
    ```
 
    직접 할 때는 ZIP을 풀고 `Antigravity-연결.cmd`를 실행해 주소를 입력합니다. 브라우저에서 **Gemini Planner 연결 승인**을 10분 안에 누르고, 열린 Antigravity(`agy`)에 본인 Google 계정으로 로그인합니다.
+
+   실행기는 기본 브라우저를 엽니다. 좌석에 입장한 브라우저가 기본 브라우저와 다르면 승인 버튼이 보이지 않습니다. 이때는 실행기 창에 출력된 승인 주소를 입장한 브라우저에 붙여넣거나, 좌석 화면 **CLI 연결 코드**에서 `Planner · 계획`·`Gemini`로 코드를 발급한 뒤 `Antigravity-연결.cmd --code`로 실행해 그 코드를 붙여넣습니다. Antigravity가 `team_room` 도구 사용을 처음 물으면 허용합니다.
 3. 맡은 Builder·Tester·Reviewer 역할마다 `CLI-역할-연결.cmd`를 실행합니다. 역할과 CLI(Claude Code·Codex)를 고르고, 협업방의 **CLI 연결 코드**에서 같은 역할로 발급한 일회용 코드(5분)를 붙여넣은 뒤 **진행 중인 모든 실행 따라가기**를 고릅니다. 러너 창을 열어 두면 차례가 올 때마다 CLI가 자동으로 일합니다.
 
    ```powershell
