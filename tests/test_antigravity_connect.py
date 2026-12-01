@@ -75,11 +75,13 @@ class ConnectTest(unittest.TestCase):
              patch.object(launch, 'prepare_agy', return_value=Path('agy.exe')), \
              patch.object(launch, 'prepare_python', return_value=Path('python.exe')), \
              patch.object(launch, 'configure_workspace') as config, \
+             patch.object(launch, 'configure_app') as app, \
              patch.object(launch, 'browser_pair', return_value=(2, 'fixture')), \
              patch.object(bridge, 'request', return_value={'runs': []}), \
              patch.object(launch, 'launch_agy', return_value=0) as agy:
             self.assertEqual(launch.start(self.origin), 0)
             folder, _, profile = config.call_args.args
+            app.assert_called_once_with(Path('python.exe'), profile)
             self.assertTrue(folder.is_dir())
             self.assertEqual(bridge.load_profile(profile)['url'], self.origin)
             agy.assert_called_once_with(Path('agy.exe'), folder)

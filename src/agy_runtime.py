@@ -273,10 +273,25 @@ def configure_workspace(workspace: Path, python: Path, profile: str) -> Path:
     if config_dir.is_symlink() or config_dir.resolve() != config_dir:
         raise ValueError(f'MCP 설정 폴더에 심볼릭 링크 또는 연결점을 사용할 수 없습니다. {config_dir}')
     config_dir.mkdir(exist_ok=True)
-    path = config_dir / 'mcp_config.json'
+    return _merge_team_room(config_dir / 'mcp_config.json', python, profile)
+
+
+def configure_app(python: Path, profile: str, home: Path | None = None) -> Path:
+    """Register the same bridge for the Antigravity desktop app, which reads only the global MCP config."""
+    profile_path(profile)
+    python = Path(python)
+    if not python.is_absolute() or not python.is_file():
+        raise ValueError('Python 실행 파일의 절대 경로를 확인하세요.')
+    config_dir = (home or Path.home()) / '.gemini' / 'config'
+    config_dir.mkdir(parents=True, exist_ok=True)
+    return _merge_team_room(config_dir / 'mcp_config.json', python, profile)
+
+
+def _merge_team_room(path: Path, python: Path, profile: str) -> Path:
+    config_dir = path.parent
     original = _read_config(path)
     try:
-        data = {} if original is None else json.loads(
+        data = {} if original is None or not original.strip() else json.loads(
             original.decode('utf-8-sig'), object_pairs_hook=_unique_object,
         )
         if not isinstance(data, dict):

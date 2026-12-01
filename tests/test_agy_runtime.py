@@ -120,6 +120,16 @@ class AntigravityRuntimeTests(unittest.TestCase):
         self.assertIn('--require-virtualenv', commands[2])
         self.assertEqual(commands[2][-2:], ['-r', str(runtime.PROJECT_DIR / 'requirements.txt')])
 
+    def test_desktop_app_gets_team_room_in_global_config(self):
+        home = self.workspace / 'home'
+        path = home / '.gemini' / 'config' / 'mcp_config.json'
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'')  # the app may leave an empty file
+        python = Path(sys.executable).absolute()
+        self.assertEqual(runtime.configure_app(python, 'tester', home), path)
+        entry = json.loads(path.read_text(encoding='utf-8'))['mcpServers']['team_room']
+        self.assertEqual((entry['command'], entry['args'][-1]), (str(python), 'tester'))
+
     def test_workspace_preserves_other_config_and_accepts_bom(self):
         folder = self.workspace / '.agents'
         folder.mkdir()
