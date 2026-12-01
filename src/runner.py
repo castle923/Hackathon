@@ -214,32 +214,34 @@ class Runner:
             self.waiting_reported = False
 
     def interrupt(self):
-        if self.child is None or self.child.poll() is not None:
+        # Read the child once: follow_all may call this from another thread while the worker clears it.
+        child = self.child
+        if child is None or child.poll() is not None:
             return True
         try:
             if os.name == 'nt':
                 hidden = subprocess.STARTUPINFO()
                 hidden.dwFlags |= subprocess.STARTF_USESHOWWINDOW
                 hidden.wShowWindow = subprocess.SW_HIDE
-                helper = subprocess.Popen([helper_python(), '-I', '-B', '-c', WINDOWS_BREAK_HELPER, str(self.child.pid)],
+                helper = subprocess.Popen([helper_python(), '-I', '-B', '-c', WINDOWS_BREAK_HELPER, str(child.pid)],
                                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                           creationflags=subprocess.DETACHED_PROCESS, startupinfo=hidden)
                 try:
                     code = helper.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     self.stop_diagnostic = f'helper PID {helper.pid} 응답 없음'
-                    return self.child.poll() is not None
+                    return child.poll() is not None
                 detail = helper.stdout.read(200).strip()
                 helper.stdout.close()
                 if code != 0:
                     self.stop_diagnostic = f'helper={code} {detail}'
-                    return self.child.poll() is not None
+                    return child.poll() is not None
             else:
-                os.killpg(self.child.pid, signal.SIGTERM)
-            self.child.wait(timeout=5)
+                os.killpg(child.pid, signal.SIGTERM)
+            child.wait(timeout=5)
             return True
         except (OSError, subprocess.TimeoutExpired):
-            return self.child.poll() is not None
+            return child.poll() is not None
 
     def execute(self, first):
         key = first['action_key']

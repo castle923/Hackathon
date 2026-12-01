@@ -11,6 +11,7 @@ Flowroom은 팀원 네 명이 각자의 Gemini로 기획을 공유하고 Codex�
 | `tests/` | 회귀 시험 (`python -B -m unittest discover -s tests -t .`) |
 | `downloads/` | 팀원용 ZIP (`src/package_kit.py`로 생성) |
 | `projects/`, `csv-verifier/` | 예제 프로젝트와 독립 검증기 |
+| 루트 `bridge.py`, `runner.py` | 이전 경로로 저장된 MCP 설정·러너 스크립트용 호환 파일 (실제 코드는 `src/`) |
 
 ## LLM에 한 줄로 맡기기
 

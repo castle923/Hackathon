@@ -98,6 +98,23 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(served.count(6), 1)
         self.assertTrue(any('#6' in message for message in messages))
 
+    def test_interrupt_survives_worker_clearing_child_concurrently(self):
+        work = self.make('pass')
+
+        class VanishingChild:
+            pid = 999999  # no such process: the stop helper fails cleanly
+
+            def poll(self_inner):
+                work.child = None  # the worker thread finishes the turn right now
+                return None
+
+            def wait(self_inner, timeout=None):
+                return 0
+
+        work.child = VanishingChild()
+        with patch('runner.os.killpg', create=True):
+            self.assertIn(work.interrupt(), (True, False))
+
     def test_trusted_lan_profile_reaches_runner_transport(self):
         credentials = {'url': 'http://192.168.70.2:7410', 'token': 'not-real', 'trusted_lan': True}
         with patch('bridge.load_profile', return_value=credentials), patch('bridge.build_opener') as opener:

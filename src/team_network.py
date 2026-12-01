@@ -8,11 +8,12 @@ import sqlite3
 import subprocess
 import sys
 
+from room_paths import room_db
 from server import registered_host_pid
 
 
 ROOT = Path(__file__).resolve().parent
-DB_PATH = ROOT / ".room-state" / "room.sqlite3"
+DB_PATH = room_db()
 PORT = 8787
 TARGET = f"http://127.0.0.1:{PORT}"
 DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"

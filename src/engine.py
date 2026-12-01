@@ -413,7 +413,7 @@ class Engine:
                 db.execute("UPDATE runs SET stage='work' WHERE id=?", (run,))
             return {'event_id': eid}
         if action == 'delegate' and data.get('task_id') is not None:
-            # Reassign a waiting top-level task, e.g. after its seat was revoked from the dashboard.
+            # Reassign a waiting task (including a sub-task), e.g. after its seat was revoked from the dashboard.
             if not direct or not coordinator:
                 raise PermissionError('직접 요청 실행의 main만 작업 담당자를 바꿀 수 있습니다.')
             if row['stage'] != 'work':
@@ -424,8 +424,8 @@ class Engine:
             if type(tid) is not int or tid < 1 or type(assignee) is not int or assignee not in range(1, 5) or target not in ('codex', 'claude'):
                 raise ValueError('task_id, 담당자 또는 제공자가 잘못되었습니다.')
             task = db.execute('SELECT * FROM tasks WHERE id=? AND run_id=?', (tid, run)).fetchone()
-            if not task or task['parent_id'] is not None or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
-                raise RuntimeError('대기 중인 상위 작업만 다시 배정할 수 있습니다.')
+            if not task or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
+                raise RuntimeError('대기 중인 작업만 다시 배정할 수 있습니다.')
             db.execute("UPDATE tasks SET assignee=?,provider=?,status='pending',lease=NULL,expires=NULL WHERE id=?", (assignee, target, tid))
             eid = self._event(db, run, seat, role, provider, action, {'task_id': tid, 'title': task['title'], 'paths': json.loads(task['paths']),
                                                                        'assignee': assignee, 'provider': target, 'reassigned': True})
@@ -629,7 +629,7 @@ class Engine:
 
     @staticmethod
     def _orphaned_tasks(db, run):
-        """Pending top-level tasks of a revoked seat that have not been reassigned since."""
+        """Waiting tasks (top-level or sub-tasks) of a revoked seat that have not been reassigned since."""
         orphaned = set()
         for event in db.execute("SELECT kind,body FROM events WHERE run_id=? AND kind IN ('revoke','delegate') ORDER BY id", (run,)):
             body = json.loads(event['body'])
@@ -640,7 +640,7 @@ class Engine:
         if not orphaned:
             return []
         return [t['id'] for t in db.execute("SELECT id,parent_id,status FROM tasks WHERE run_id=? ORDER BY id", (run,))
-                if t['id'] in orphaned and t['parent_id'] is None and t['status'] == 'pending']
+                if t['id'] in orphaned and t['status'] == 'pending']
 
     def stop(self, run_id):
         if type(run_id) is not int or run_id < 1:

@@ -11,6 +11,7 @@ import time
 
 from artifacts import Artifacts
 from engine import Engine
+from room_paths import room_db
 from server import Hub, ROOT, lan_ipv4, serve_until_stopped
 from team_lan_state import active_lan_url
 
@@ -42,7 +43,7 @@ def retire_old_address(path, previous):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, default=ROOT / ".room-state" / "room.sqlite3")
+    parser.add_argument("--db", type=Path, default=room_db())
     parser.add_argument("--bind", help="팀이 사용할 이 PC의 사설 IPv4 (기본값은 현재 네트워크)")
     parser.add_argument("--windows-firewall", action="store_true", help="Windows의 사설망 TCP 7410 수신 규칙 확인")
     args = parser.parse_args(argv)

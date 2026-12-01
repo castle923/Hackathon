@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import bridge
 from agy_runtime import prepare_python
 from antigravity_connect import ROOT, room_address
+from room_paths import team_address_file
 from runner import Runner, follow_all, print_status
 
 
@@ -71,7 +72,7 @@ def find_cli(client):
 
 def remember_address(origin):
     """Keep the verified room address so the launchers stop asking for it."""
-    path = ROOT / 'team-address.txt'
+    path = team_address_file()
     current = path.read_text(encoding='utf-8-sig').strip() if path.is_file() else None
     if current != origin:
         path.write_text(origin + '\n', encoding='utf-8')

@@ -11,7 +11,7 @@ REPO = ROOT.parent
 # Published name inside the ZIP -> source file in the repository. The ZIP stays flat.
 CLIENT_FILES = {name: ROOT / name for name in
                 ['Antigravity-연결.cmd', 'antigravity_connect.py', 'CLI-역할-연결.cmd', 'role_connect.py',
-                 'agy_runtime.py', 'agy_pairing.py', 'bridge.py', 'runner.py', 'requirements.txt']}
+                 'agy_runtime.py', 'agy_pairing.py', 'bridge.py', 'runner.py', 'room_paths.py', 'requirements.txt']}
 CLIENT_FILES['DESIGN.md'] = REPO / 'docs' / 'DESIGN.md'
 CLIENT_FILES['README.md'] = REPO / 'docs' / 'TEAM_SETUP.md'
 

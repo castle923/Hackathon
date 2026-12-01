@@ -293,6 +293,22 @@ class EngineTest(unittest.TestCase):
             self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=claimed, assignee=1, provider='claude')
         self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=claimed, lease=lease, artifact='a'*64, sentences=one)
 
+    def test_revoked_seat_sub_task_is_reassigned_so_the_parent_can_finish(self):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        parent = self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='구현', paths=['a.py', 't.py'], assignee=2, provider='codex')['task_id']
+        parent_lease = self.call(2, 'builder', 'codex', 'claim', run_id=self.run, task_id=parent)['lease']
+        child = self.call(2, 'builder', 'codex', 'delegate', run_id=self.run, parent_id=parent, lease=parent_lease,
+                          title='시험', paths=['t.py'], assignee=3, provider='claude')['task_id']
+        self.engine.revoke(3)
+        self.assertIn(f'#{child}', self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'])
+        self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=child, assignee=1, provider='claude')
+        lease = self.call(1, 'builder', 'claude', 'claim', run_id=self.run, task_id=child)['lease']
+        self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=child, lease=lease, artifact='b'*64, sentences=one)
+        self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=parent, lease=parent_lease, artifact='a'*64, sentences=one)
+        self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'candidate')
+
     def test_revoking_main_agent_clears_its_activity(self):
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
         self.call(0, 'main', 'gemini', 'activity', run_id=self.run, state='working')
