@@ -66,7 +66,7 @@
 
 **Windows에서 Antigravity로 Gemini Planner 연결하기**
 
-1. 운영자가 보낸 `team-antigravity.zip`을 자기 노트북에 **압축 해제**하고 **`Antigravity-연결.cmd`**를 더블클릭한다. 키트에는 팀 HTTPS 주소가 들어 있다. Python과 Antigravity CLI가 설치되어 있으면 재사용한다. 처음 설치하는 PC는 인터넷 연결이 필요하며, CLI 설치 질문에서 Enter를 누르면 Google 배포물의 SHA-512를 확인한 뒤 설치한다.
+1. `team-antigravity.zip`을 자기 노트북에 **압축 해제**하고 **`Antigravity-연결.cmd`**를 더블클릭한다. GitHub에서 받은 ZIP은 호스트가 알려 준 **협업방 HTTPS 주소**를 입력한다. 호스트가 주소를 넣어 직접 배포한 ZIP은 이 단계를 건너뛴다. Python과 Antigravity CLI가 설치되어 있으면 재사용한다. 처음 설치하는 PC는 인터넷 연결이 필요하며, CLI 설치 질문에서 Enter를 누르면 Google 배포물의 SHA-512를 확인한 뒤 설치한다.
 2. 브라우저가 열리면 자신의 초대로 팀원 좌석에 입장하고 **Gemini Planner 연결 승인**을 누른다. 이미 이 브라우저에서 입장했다면 승인 버튼부터 보인다. 이때 같은 좌석의 기존 Gemini Planner 연결은 교체된다.
 3. 터미널에서 Antigravity가 자동으로 열린다. Google 로그인이 필요하면 **자기 계정**으로 로그인하고, 작업공간 신뢰 화면에서 폴더를 확인한다. `/mcp`에서 `team_room`을 확인하고 “`room_read`로 협업방 실행 목록을 보여줘”라고 요청한다. 다음 실행부터 유효한 좌석 연결은 자동으로 재사용한다.
 
