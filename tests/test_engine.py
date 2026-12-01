@@ -283,6 +283,8 @@ class EngineTest(unittest.TestCase):
         legacy = self.call(2, 'planner', 'gemini', 'start', topic='제안', mode='proposal')['run_id']
         versions = {r['id']: (r['workflow_version'], r['stage']) for r in self.call(4, 'planner', 'gemini', 'read')['runs']}
         self.assertEqual((versions[plain], versions[legacy]), ((3, 'spec'), (2, 'proposal')))
+        # The central Main Agent never takes turns in four-seat runs.
+        self.assertFalse(self.call(0, 'main', 'claude', 'next', run_id=legacy)['next_action']['runnable'])
         # The central Main Agent (seat 0) is outside the member seats and always starts direct runs.
         own = self.call(0, 'main', 'claude', 'start', topic='main 요청')['run_id']
         self.assertEqual({r['id']: r['workflow_version'] for r in self.call(0, 'main', 'claude', 'read')['runs']}[own], 3)

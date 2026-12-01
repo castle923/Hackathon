@@ -123,4 +123,5 @@ py -3 -B -m unittest discover -s tests -t .
 - 호스트는 `host-start.cmd` 하나로 서버·LAN·공인 IP 공유·Main 러너까지 자동으로 연결됩니다.
 - 실행 1~4번은 예전 4좌석 방식(v2)으로 만들어진 기록입니다. 새 요청은 새로 입력합니다.
 - Windows 경로에 한글 `.cmd` 이름을 직접 실행하는 시험 2건(`test_real_cmd_*`)은 이 호스트 환경에서 실패하며 기능과는 무관합니다.
-- 최신 종단 시험 결과는 `tests/records/`에 있습니다.
+- 종단 시험(2026-12-01, `tests/records/E2E-20261201-2304.md`): Planner 4명 요청 병합 → Main 명세·배정 → Codex·Claude Builder 제출 → Codex Tester 통과 → Claude Reviewer 승인 → Main accepted까지 7.7분, 사람 개입 없이 완료. 채택 결과물의 독립 시험도 통과했습니다. 다시 돌리려면 `py -3 -B tests\e2e_live.py --src src`를 실행합니다(격리된 시험 방, 이 PC의 claude·codex 사용량 소모).
+- 외부 접근: 공인 IP HTTPS를 외부 점검 서비스의 4개국 노드에서 확인했습니다(TCP 443 4/4, HTTPS 200 4/4).

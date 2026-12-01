@@ -154,7 +154,8 @@ def build_children(args):
     python = [sys.executable, '-B', '-X', 'utf8']
     children = [Child('server', python + ['server.py', '--db', str(DB), 'serve', '--port', '8787'])]
     if not args.no_lan:
-        children.append(Child('lan', python + ['team_lan.py']))
+        from agy_runtime import prepare_python  # the LAN listener also serves MCP, so it needs the MCP SDK
+        children.append(Child('lan', [str(prepare_python()), '-B', '-X', 'utf8', 'team_lan.py']))
     if not args.no_share:
         # The terms are accepted by the host, once, in a visible window; afterwards the saved consent is reused.
         children.append(Child('share', python + ['ip_share.py', '--saved']) if share_consented()
@@ -205,8 +206,17 @@ def run(args):
     except KeyboardInterrupt:
         log('종료합니다.')
     finally:
+        # A child in its own console window cannot get Ctrl+Break from here; the share window closes itself
+        # within seconds once the room server is gone, so it is stopped last by stopping the others.
         for child in reversed(children):
-            child.stop()
+            if not child.console:
+                child.stop()
+        for child in children:
+            if child.console and child.process is not None and child.process.poll() is None:
+                try:
+                    child.process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    log(f'{child.name} 창이 아직 열려 있습니다. PID {child.process.pid} 창을 직접 닫아 주세요.')
 
 
 def main(argv=None):

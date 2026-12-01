@@ -169,6 +169,9 @@ class Engine:
         coordinator = self._coordinator(db, row, seat, role, provider)
         allowed_planner = role == 'main' or (role == 'planner' and row['workflow_version'] in (2, 3))
         direct = row['workflow_version'] == 3
+        if seat == 0 and role == 'main' and not direct:
+            active = False  # the central Main Agent only leads direct runs; older runs keep their own seats.
+            instruction = '중앙 Main Agent는 직접 요청 실행만 처리합니다.'
         if active and direct and stage == 'spec' and coordinator:
             inputs = list(db.execute("SELECT seat,created_at FROM events WHERE run_id=? AND kind IN ('start','input')", (run,)))
             last = max((e['created_at'] or 0) for e in inputs) if inputs else 0
