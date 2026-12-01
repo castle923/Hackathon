@@ -20,7 +20,10 @@ def room_address(value=None):
         address_file = ROOT / 'team-address.txt'
         if address_file.is_file():
             value = address_file.read_text(encoding='utf-8-sig').strip()
-        else:
+        elif (ROOT / '.room-state' / 'room.sqlite3').is_file() and (ROOT / 'ip_share.py').is_file():
+            from ip_share import get_saved_origin
+            value, _ = get_saved_origin()
+        if value is None:
             value = input('호스트에게 받은 팀 HTTPS 주소를 붙여넣으세요: ').strip()
     return bridge.validate_url(value)
 

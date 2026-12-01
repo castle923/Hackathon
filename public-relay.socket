@@ -1,0 +1,8 @@
+[Unit]
+Description=Flowroom public IPv4 HTTPS socket
+
+[Socket]
+ListenStream=0.0.0.0:443
+
+[Install]
+WantedBy=sockets.target
