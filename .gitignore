@@ -4,7 +4,7 @@ __pycache__/
 *.credential
 *.sqlite3
 *.sqlite3-*
-/team-address.txt
+/src/team-address.txt
 *.zip
 !/downloads/team-antigravity.zip
-/.kit-*.tmp
+/downloads/.kit-*.tmp
