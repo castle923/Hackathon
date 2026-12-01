@@ -2,7 +2,15 @@
 
 Flowroom은 팀원 네 명이 각자의 Gemini로 기획을 공유하고 Codex와 Claude Code로 구현·교차 검토·시험 보고·인수 문서를 나누어 만드는 협업방입니다. 이 저장소에서 Windows 팀원용 실행기와 접속 안내를 받을 수 있습니다.
 
-**[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)** · [팀원 설정 안내](TEAM_SETUP.md) · [역할과 검증 규칙](DESIGN.md)
+**[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)** · [팀원 설정 안내](docs/TEAM_SETUP.md) · [역할과 검증 규칙](docs/DESIGN.md)
+
+| 폴더 | 내용 |
+|---|---|
+| `src/` | 협업방 서버, 웹 화면, 팀원 실행기(`.cmd`), 브리지·러너 |
+| `docs/` | 팀원·호스트 안내, 설계, 검증 기록, main·서브 PC 설정 |
+| `tests/` | 회귀 시험 (`python -B -m unittest discover -s tests -t .`) |
+| `downloads/` | 팀원용 ZIP (`src/package_kit.py`로 생성) |
+| `projects/`, `csv-verifier/` | 예제 프로젝트와 독립 검증기 |
 
 ## LLM에 한 줄로 맡기기
 
@@ -23,9 +31,9 @@ powershell -ExecutionPolicy Bypass -File $env:TEMP\flowroom-setup.ps1 -Room <협
 
 1. 팀 담당자에게 **협업방 HTTPS 주소**, **개인 초대 코드**, **좌석과 역할**을 받습니다. 브라우저에서 주소를 열어 지정 좌석 또는 빈 Gemini 좌석을 고르고 표시 이름을 등록합니다. 일반 초대로 입장할 때는 화면의 6자리 확인 코드를 팀 담당자에게 보내 승인받습니다.
 2. ZIP을 풀고 `Antigravity-연결.cmd`를 실행합니다. 협업방 HTTPS 주소를 입력하고 브라우저에서 **Gemini Planner 연결 승인**을 누릅니다. 열린 Antigravity CLI의 `agy`에 본인 Google 계정으로 로그인합니다.
-3. `team_room`의 `room_read`로 실행을 읽고, 팀이 실행 번호를 공유하면 `room_next`로 좌석·역할·공급자를 확인합니다. Codex 또는 Claude Code 역할을 배정받았다면 `CLI-역할-연결.cmd`를 실행해 역할·CLI·실행 번호를 고르고 협업방에서 발급한 역할 연결 코드를 붙여넣습니다. 연결, MCP 설정, 자동 러너가 한 번에 준비됩니다. 자세한 내용은 [팀원 설정 안내](TEAM_SETUP.md)를 참고합니다.
+3. `team_room`의 `room_read`로 실행을 읽고, 팀이 실행 번호를 공유하면 `room_next`로 좌석·역할·공급자를 확인합니다. Codex 또는 Claude Code 역할을 배정받았다면 `CLI-역할-연결.cmd`를 실행해 역할·CLI·실행 번호를 고르고 협업방에서 발급한 역할 연결 코드를 붙여넣습니다. 연결, MCP 설정, 자동 러너가 한 번에 준비됩니다. 자세한 내용은 [팀원 설정 안내](docs/TEAM_SETUP.md)를 참고합니다.
 
-ZIP의 `README.md`는 이 저장소의 [팀원 설정 안내](TEAM_SETUP.md)입니다. 함께 들어 있는 `DESIGN.md`와 설정 안내 맨 앞의 요청문을 각자 사용하는 LLM에 전달합니다. 요청문의 좌석·역할·실행 번호를 채우고, 계정 비밀번호와 초대·연결 코드는 본인이 입력창에서 직접 입력합니다.
+ZIP의 `README.md`는 이 저장소의 [팀원 설정 안내](docs/TEAM_SETUP.md)입니다. 함께 들어 있는 `DESIGN.md`와 설정 안내 맨 앞의 요청문을 각자 사용하는 LLM에 전달합니다. 요청문의 좌석·역할·실행 번호를 채우고, 계정 비밀번호와 초대·연결 코드는 본인이 입력창에서 직접 입력합니다.
 
 ## 네 좌석의 역할 예시
 

@@ -20,7 +20,7 @@ from engine import Engine
 from server import COOKIE
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "src"
 SENTENCES = [f"검증 근거 {i}번을 확인했습니다." for i in range(15)]
 
 
