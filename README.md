@@ -126,11 +126,23 @@ Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, 
 py -3 -B -m unittest discover -s tests -t .
 ```
 
-## 7. 현재 상태 (2026-12-01)
+## 7. 현재 상태 (2026-12-02)
 
-- 직접 요청(v3)이 기본이며 요청 병합, Tester → Reviewer 취합 보고, Main 최종 대조·재작업이 엔진에 반영되어 있습니다.
-- 호스트는 `host-start.cmd` 하나로 서버·LAN·공인 IP 공유·Main 러너까지 자동으로 연결됩니다.
-- 실행 1~4번은 예전 4좌석 방식(v2)으로 만들어진 기록입니다. 새 요청은 새로 입력합니다.
-- Windows 경로에 한글 `.cmd` 이름을 직접 실행하는 시험 2건(`test_real_cmd_*`)은 이 호스트 환경에서 실패하며 기능과는 무관합니다.
-- 종단 시험(2026-12-01, `tests/records/E2E-20261201-2304.md`): Planner 4명 요청 병합 → Main 명세·배정 → Codex·Claude Builder 제출 → Codex Tester 통과 → Claude Reviewer 승인 → Main accepted까지 7.7분, 사람 개입 없이 완료. 채택 결과물의 독립 시험도 통과했습니다. 다시 돌리려면 `py -3 -B tests\e2e_live.py --src src`를 실행합니다(격리된 시험 방, 이 PC의 claude·codex 사용량 소모).
+**동작**
+- 직접 요청(v3)이 기본입니다. Main이 명세를 쓰기 전에 들어온 Planner 요청은 한 실행으로 병합되고, 명세 뒤의 새 요청은 새 실행이 됩니다.
+- 검토는 Tester 시험 보고 → Reviewer 취합 보고 → Main 최종 대조 순서이며, 다르면 Main이 재작업을 지시합니다(최대 10회).
+- 호스트는 `host-start.cmd` 하나로 방 서버·LAN·공인 IP 공유·Main 러너를 시작하고, 끊긴 Main은 자동으로 다시 연결합니다.
+- 팀원 실행기는 Antigravity CLI와 데스크톱 앱 모두에 `team_room`을 등록합니다. 브라우저 승인이 어려우면 `--code`로 좌석 화면의 CLI 연결 코드를 씁니다.
+- 대시보드는 직접 요청 실행을 요청 병합 · 구현 · 시험·검토 · Main 판정 단계로 표시하고, 일하는 에이전트 노드가 빛납니다.
+
+**검증**
+- 회귀 시험 `py -3 -B -m unittest discover -s tests -t .`: 219개 중 217개 통과. 실패 2건(`test_real_cmd_*`)은 이 호스트에서 한글 이름 `.cmd`를 직접 실행하는 환경 문제이며 기능과 무관합니다.
+- 종단 시험(격리된 시험 방, 이 PC의 실제 claude·codex): Planner 4명 요청 병합 → Main 명세·배정 → Codex·Claude Builder 제출 → Codex Tester 통과 → Claude Reviewer 승인 → Main accepted. 2026-12-01 7.7분, 2026-12-02 약 7분, 모두 사람 개입 없이 완료했고 채택 결과물의 독립 시험도 통과했습니다. 기록은 `tests/records/E2E-*.md`, 단계별 대시보드 화면은 `tests/records/demo-20261202/`에 있습니다.
+- 다시 돌리려면 `py -3 -B tests\e2e_live.py --src src`를 실행합니다. `--watch 45`를 붙이면 시험 방 관리자 화면 주소가 출력되어 대시보드로 지켜볼 수 있습니다.
 - 외부 접근: 공인 IP HTTPS를 외부 점검 서비스의 4개국 노드에서 확인했습니다(TCP 443 4/4, HTTPS 200 4/4).
+- 실제 방: 호스트 PC의 1번 좌석 Gemini(Antigravity 앱) 요청 → Main 명세 → 작업 배정까지 확인했습니다.
+
+**아직 확인하지 않은 것**
+- 이번 변경 뒤 다른 PC(서브 PC·팀원 PC)에서 좌석 입장 → Gemini 연결 → 역할 러너 실행까지 실제로 해 보는 것, 휴대폰 접속.
+- 실제 방에서 Builder·Tester·Reviewer까지 연결해 끝까지 진행하는 것(지금까지는 격리된 시험 방에서만 확인).
+- 실행 1~4번은 예전 4좌석 방식(v2) 기록이고, 5·6번은 시험 후 중단한 실행입니다.
