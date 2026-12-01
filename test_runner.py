@@ -302,6 +302,32 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'done')
         self.assertTrue(any('다시 시도' in message for message in messages))
 
+    def test_gateway_errors_are_retried_but_other_http_errors_are_not(self):
+        self.assertTrue(runner.is_transient(bridge.RoomHTTPError(503, '')))
+        self.assertTrue(runner.is_transient(bridge.TemporaryTransportError('x')))
+        self.assertFalse(runner.is_transient(bridge.RoomHTTPError(401, '')))
+        self.assertFalse(runner.is_transient(bridge.RoomHTTPError(500, '')))
+        work = self.make('pass')
+        outcomes = iter([bridge.RoomHTTPError(502, ''), bridge.RoomHTTPError(504, ''), 'ok'])
+        def action():
+            value = next(outcomes)
+            if isinstance(value, Exception):
+                raise value
+            return value
+        with patch('runner.time.sleep') as sleep:
+            self.assertEqual(work.retrying(action), 'ok')
+        self.assertEqual(sleep.call_count, 2)
+        with patch('runner.time.sleep'), self.assertRaises(bridge.RoomHTTPError):
+            work.retrying(lambda: (_ for _ in ()).throw(bridge.RoomHTTPError(403, '')))
+
+    def test_failed_cli_output_is_kept_in_log(self):
+        messages = []
+        work = self.make("import sys; sys.stdin.read(); print('로그인이 필요합니다'); sys.exit(3)", log=messages.append)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'failed')
+        self.assertIn('로그인이 필요합니다', work.cli_log_path.read_text(encoding='utf-8'))
+        self.assertTrue(any(str(work.cli_log_path) in message and '3' in message for message in messages))
+
     def test_status_is_reported_and_exhausted_action_is_explained_once(self):
         messages = []
         work = self.make('pass', log=messages.append)

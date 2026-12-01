@@ -144,6 +144,15 @@ PHASE_MESSAGES = {
 }
 
 
+TRANSIENT_HTTP_STATUSES = (502, 503, 504)
+
+
+def is_transient(error):
+    """Connection drops and gateway errors while the room server restarts are worth retrying."""
+    return isinstance(error, bridge.TemporaryTransportError) or (
+        isinstance(error, bridge.RoomHTTPError) and error.status in TRANSIENT_HTTP_STATUSES)
+
+
 def print_status(message):
     print(time.strftime('[%H:%M:%S] ') + message, file=sys.stderr, flush=True)
 
@@ -162,6 +171,7 @@ class Runner:
         self.poll, self.timeout, self.retries, self.request = poll, timeout, retries, request
         self.credentials = bridge.load_profile(profile)
         self.state_path = bridge.profile_path(profile).with_name(f'{profile}.{run_id}.runner.json')
+        self.cli_log_path = bridge.profile_path(profile).with_name(f'{profile}.{run_id}.cli.log')
         self.state = load_state(self.state_path)
         self.child = None
         self.log = log or (lambda message: None)
@@ -183,8 +193,8 @@ class Runner:
         for attempt in range(6):
             try:
                 return action(*args)
-            except bridge.TemporaryTransportError:
-                if attempt == 5:
+            except RuntimeError as error:
+                if not is_transient(error) or attempt == 5:
                     raise
                 self.log('서버 연결이 잠시 끊겨 다시 시도합니다.')
                 time.sleep(min(2 ** attempt, 16))
@@ -269,8 +279,9 @@ class Runner:
                   '허용된 역할과 작업 범위에서만 진행하고 상태 및 결과는 제공된 room 도구로 보고하세요.\n'
                   f'현재 안내: {current["instruction"]}\n')
         # CLIs read their prompt as UTF-8; the Windows code page (e.g. cp949) would garble Korean text.
-        options = {'cwd': self.cwd, 'stdin': subprocess.PIPE, 'stdout': subprocess.DEVNULL,
-                   'stderr': subprocess.DEVNULL, 'text': True, 'encoding': 'utf-8', 'shell': False}
+        # The CLI's own output goes to a per-run log so a failed turn (e.g. not logged in) can be diagnosed.
+        options = {'cwd': self.cwd, 'stdin': subprocess.PIPE, 'stderr': subprocess.STDOUT,
+                   'text': True, 'encoding': 'utf-8', 'shell': False}
         if os.name == 'nt':
             hidden = subprocess.STARTUPINFO()
             hidden.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -279,10 +290,17 @@ class Runner:
             options['creationflags'] = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             options['start_new_session'] = True
+        cli_log = None
         try:
             self.child_started = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            cli_log = open(self.cli_log_path, 'a', encoding='utf-8', errors='replace')
+            cli_log.write(f'\n===== {self.child_started} 실행 #{self.run_id} {key} =====\n')
+            cli_log.flush()
+            options['stdout'] = cli_log
             self.child = subprocess.Popen(self.argv, **options)
         except OSError:
+            if cli_log is not None:
+                cli_log.close()
             self.mark(key, 'failed', attempts)
             raise RuntimeError('로컬 CLI를 시작하지 못했습니다.') from None
         self.mark(key, 'running', attempts)
@@ -318,10 +336,12 @@ class Runner:
                     self.mark(key, 'failed', attempts)
                     self.state[key]['reason'] = 'no_progress'
                     save_state(self.state_path, self.state)
+                    self.log(f'CLI 출력 기록: {self.cli_log_path}')
                 else:
                     self.mark(key, 'done', attempts)
             else:
                 self.mark(key, 'failed', attempts)
+                self.log(f'CLI 종료 코드 {self.child.returncode}. 출력 기록: {self.cli_log_path}')
         except BaseException:
             if self.state[key]['phase'] in ('blocked', 'uncertain'):
                 raise
@@ -336,6 +356,7 @@ class Runner:
             raise
         finally:
             self.child = None
+            cli_log.close()
 
     def idle_next(self):
         # Only transport failures are retried; HTTP authentication and authorization errors are terminal.
@@ -351,7 +372,7 @@ class Runner:
                 self.presence('error' if old and old.get('phase') in ('failed', 'interrupted', 'blocked', 'uncertain') else 'idle')
                 return data
             except RuntimeError as error:
-                if not isinstance(error, bridge.TemporaryTransportError) or attempt == 5:
+                if not is_transient(error) or attempt == 5:
                     raise
                 time.sleep(min(2 ** attempt, 16))
 
