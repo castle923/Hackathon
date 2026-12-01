@@ -1136,7 +1136,7 @@ def main():
     if websockets is None:
         parser.error('this browser regression needs the websockets package: python -m pip install websockets')
     if screenshots:
-        if screenshots.is_relative_to(Path(__file__).resolve().parents[1]):
+        if screenshots.is_relative_to(Path(__file__).resolve().parents[2]):
             parser.error('screenshot directory must be outside the project workspace')
         screenshots.mkdir(parents=True, exist_ok=True)
     if not EDGE.is_file():

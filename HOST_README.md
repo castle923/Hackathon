@@ -327,10 +327,10 @@ try {
 ## 같은 검증을 다시 실행하기
 
 ```powershell
-& $roomPython -B -m unittest discover -v
+& $roomPython -B -m unittest discover -s tests -t . -v
 & $roomPython -B rehearsal.py
 & $roomPython -B project_rehearsal.py --project-dir .\projects\my-next-rehearsal
-& $roomPython -B test_ui.py
+& $roomPython -B -m tests.test_ui
 ```
 
 두 리허설은 임시 DB와 임의 루프백 포트에서 동작한다. `rehearsal.py`는 기존 흐름을 실행하며 `--report NEW_FILE.json`으로 증거를 보존한다. `project_rehearsal.py`는 신규·빈 프로젝트 경로와 사용하지 않은 형제 경로에서 시작해 v2 인수 문서, Git 복제본·bare 원격·증거 JSON을 생성한다. 브라우저 시험은 이 PC의 Edge와 Python websockets가 필요하다.
