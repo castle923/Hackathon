@@ -34,6 +34,19 @@
 
 배정된 공급자의 공식 CLI를 설치한 뒤 그 노트북에서 한 번 직접 열어 로그인한다. Codex는 `codex`, Claude Code는 `claude`다. 새 역할마다 협업방의 **CLI 연결 코드**에서 정확한 역할과 공급자를 선택한다. 코드는 5분간 1회 유효하다. 새 코드를 교환하면 같은 좌석·역할·공급자의 옛 연결이 교체된다. [Codex 설치](https://developers.openai.com/codex/cli/) · [Claude Code 설치](https://code.claude.com/docs/en/quickstart)
 
+### 간단한 방법: CLI-역할-연결.cmd
+
+역할 하나마다 **CLI-역할-연결.cmd**를 더블클릭하면 아래 3·4단계의 연결, 설정, 러너 시작이 한 번에 끝난다. PowerShell 7이나 명령 복사가 필요 없다.
+
+1. 실행기에서 역할(Builder·Reviewer·Tester·Docs)과 CLI(Claude Code·Codex)를 번호로 고른다. 협업방 주소는 처음 한 번만 묻고 `team-address.txt`에 기억한다.
+2. 안내가 나오면 협업방의 **CLI 연결 코드**에서 같은 역할과 클라이언트로 **일회용 코드 발급**을 눌러 코드를 붙여넣는다. 다음부터는 저장된 연결을 다시 쓴다.
+3. 진행 중인 실행 목록에서 팀이 정한 실행 번호를 고른다. 실행기는 `room_next`의 좌석·역할·공급자가 고른 역할과 같은지 확인한다.
+4. 실행기가 역할 폴더(`%USERPROFILE%\Flowroom\<클라이언트>-<역할>-<방 식별자>`)와 MCP 설정을 만들고 러너를 켠다. 창에는 `대기 중`, `CLI 시작`, `차례 완료`, `오류` 같은 상태가 한 줄씩 표시된다. 창을 열어 두고, 끝낼 때는 `Ctrl+C`를 누른다.
+
+역할을 바꾸거나 코드를 잘못 넣었다면 키트 폴더의 PowerShell에서 `& '.\CLI-역할-연결.cmd' --reconnect`로 다시 연결한다. 역할·CLI·실행 번호를 미리 정하려면 `--role builder --client claude --run-id 3`처럼 덧붙인다. 아래 수동 절차는 설정을 직접 다루려는 경우에만 사용한다.
+
+### 수동 설정
+
 아래는 **2번 Codex Builder**를 준비하는 예시다. 압축을 푼 키트 폴더에서 **별도 PowerShell 7.3 이상**을 연다. 3번 Claude Builder라면 `$seat = 3`, `$client = 'claude'`로 바꾼다. Reviewer·Tester·Docs는 `$role`도 해당 소문자 역할로 바꾼다. 프롬프트에는 협업방 HTTPS 주소를 입력한다.
 
 ```powershell
