@@ -4,6 +4,21 @@ Flowroom은 팀원 네 명이 각자의 Gemini로 기획을 공유하고 Codex�
 
 **[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)** · [팀원 설정 안내](TEAM_SETUP.md) · [역할과 검증 규칙](DESIGN.md)
 
+## LLM에 한 줄로 맡기기
+
+Claude Code·Codex처럼 PC에서 명령을 실행할 수 있는 LLM에 아래 요청을 붙여넣습니다. `<협업방 주소>`에는 팀 담당자에게 받은 주소를 넣습니다.
+
+> https://github.com/castle923/Hackathon 의 `setup.ps1`을 받아서 `-Room <협업방 주소>`로 실행해 줘. 키트 다운로드, Python·MCP·Antigravity CLI 설치, MCP 설정까지 끝내고 브라우저 승인 창과 Antigravity 로그인 창을 띄워 줘.
+
+LLM이 실행하는 명령은 다음과 같습니다.
+
+```powershell
+iwr https://raw.githubusercontent.com/castle923/Hackathon/main/setup.ps1 -OutFile $env:TEMP\flowroom-setup.ps1
+powershell -ExecutionPolicy Bypass -File $env:TEMP\flowroom-setup.ps1 -Room <협업방 주소>
+```
+
+스크립트는 키트를 `%USERPROFILE%\Flowroom\kit`에 풀고 `Antigravity-연결.cmd --room <주소> --yes`를 실행합니다. Antigravity CLI가 없으면 Google 공식 바이너리를 SHA-512로 확인해 설치합니다. 사람이 직접 할 일은 두 가지입니다. 열린 브라우저에서 본인 좌석으로 입장해 **Gemini Planner 연결 승인**을 10분 안에 누르고, 열린 Antigravity에 본인 Google 계정으로 로그인합니다.
+
 ## 팀원 접속
 
 1. 팀 담당자에게 **협업방 HTTPS 주소**, **개인 초대 코드**, **좌석과 역할**을 받습니다. 브라우저에서 주소를 열어 지정 좌석 또는 빈 Gemini 좌석을 고르고 표시 이름을 등록합니다. 일반 초대로 입장할 때는 화면의 6자리 확인 코드를 팀 담당자에게 보내 승인받습니다.

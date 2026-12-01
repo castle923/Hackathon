@@ -4,6 +4,10 @@
 
 ## 내 LLM에 전달할 요청
 
+Gemini Planner 연결만 빠르게 끝내려면 LLM에 “https://github.com/castle923/Hackathon 의 `setup.ps1`을 받아서 `-Room <협업방 주소>`로 실행해 줘”라고 요청한다. 스크립트가 키트를 받아 `Antigravity-연결.cmd --room <주소> --yes`를 실행하고, 브라우저 승인 창과 Antigravity 로그인 창을 띄운다. 승인과 로그인은 본인이 직접 한다. 명령은 저장소 [README](https://github.com/castle923/Hackathon#llm에-한-줄로-맡기기)에 있다.
+
+역할별 Codex·Claude까지 준비할 때는 아래 요청을 쓴다.
+
 이 문서와 [역할과 검증 규칙](DESIGN.md)을 로컬 프로젝트 파일을 읽을 수 있는 LLM에 전달하고 아래처럼 요청한다. 대괄호 세 곳에 팀에서 정한 값을 넣는다. 초대 코드, 역할 연결 코드, 계정 비밀번호는 본인이 해당 입력창에 직접 입력한다.
 
 > 내 좌석은 [번호], 담당 역할과 모델은 [예: Gemini Planner와 Codex Builder], 팀 실행 번호는 [번호 또는 아직 없음]이다. 이 README에 따라 내 PC에서 설치와 로그인이 필요한 CLI를 알려주고, 배정받은 역할별 작업 폴더와 MCP 설정을 준비해 줘. 기존 설정은 보존해 줘. 각 역할에서 team_room의 room_read를 호출해 같은 방을 읽는지 확인해 줘. 실행 번호가 있으면 room_next가 반환한 seat, role, provider를 배정표와 대조해 줘. 준비된 프로필, 실제 도구 응답, 사용자가 로그인해야 하는 항목, 아직 시작하지 않은 러너를 각각 알려줘. 점검 때문에 새 주제를 만들거나 제안을 대신 제출하지 마.

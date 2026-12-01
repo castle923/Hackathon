@@ -47,6 +47,16 @@ class AntigravityRuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.prepare_agy(), agy)
         install.assert_called_once_with()
 
+    def test_assume_yes_installs_without_prompt(self):
+        agy = self.local / 'agy' / 'bin' / 'agy.exe'
+        with patch.object(runtime, '_find_agy', return_value=None), \
+                patch.object(runtime.sys.stdin, 'isatty', return_value=False), \
+                patch('builtins.input') as prompt, \
+                patch.object(runtime, '_install_agy', return_value=agy) as install:
+            self.assertEqual(runtime.prepare_agy(assume_yes=True), agy)
+        prompt.assert_not_called()
+        install.assert_called_once_with()
+
     def test_cancelling_the_cli_prompt_does_not_open_or_install(self):
         with patch.object(runtime, '_find_agy', return_value=None), \
                 patch.object(runtime.sys.stdin, 'isatty', return_value=True), \
