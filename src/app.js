@@ -1316,11 +1316,12 @@ byId("timeline-filter").addEventListener("change", applyFilter);
 
 function renderWorkflow(run, events, tasks) {
   const fiveRoles = !run || run.workflow_version === 2;
-  const names = fiveRoles ? ["Planner", "Builder", "Reviewer", "Tester", "Docs"] : ["토론", "구현", "교차 검토", "결정"];
+  const direct = run?.workflow_version === 3;
+  const names = direct ? ["요청 병합", "구현", "시험·검토", "Main 판정"] : fiveRoles ? ["Planner", "Builder", "Reviewer", "Tester", "Docs"] : ["토론", "구현", "교차 검토", "결정"];
   const interrupted = run && ["cancelled", "expired"].includes(run.stage);
   const lastTransition = events.findLast((e) => ["spec", "revise", "candidate", "decide", "test_report"].includes(e.kind));
   const reviewed = run && !state.catchingUp && events.filter((e) => e.body.round === run.round && ["review", "reply"].includes(e.kind)).length === 4;
-  const reviewStep = reviewed && !fiveRoles ? 3 : 2;
+  const reviewStep = direct ? (events.some((e) => e.kind === "review" && e.body.round === run.round) ? 3 : 2) : reviewed && !fiveRoles ? 3 : 2;
   const stoppedAt = ({spec:1, revise:1, candidate:reviewStep, decide:3, test_report:4})[lastTransition?.kind] ?? 0;
   const index = interrupted ? stoppedAt : ({ proposal: 0, rebuttal: 0, spec: 0, work: 1, review: reviewStep, test: 3, docs: 4, accepted: names.length - 1, blocked: fiveRoles ? 2 : 3 }[run?.stage] ?? -1);
   const activeState = interrupted ? "stopped" : ({ accepted: "done", blocked: "blocked" }[run?.stage] ?? "current");
@@ -1352,16 +1353,28 @@ function renderWorkflow(run, events, tasks) {
     const done = new Set(events.filter((e) => e.kind === run.stage).map((e) => e.seat));
     const waiting = [1, 2, 3, 4].filter((seat) => !done.has(seat));
     next = waiting.length ? `${waiting.join("·")}번 Gemini 메인: ${run.stage === "proposal" ? "제안" : "다른 좌석 제안을 참조한 반론"} 작성` : "다음 단계 반영을 기다리는 중입니다.";
-  } else if (run?.stage === "spec") next = "4번 Gemini 메인: 반론을 종합해 명세를 작성하세요.";
+  } else if (run?.stage === "spec") next = direct
+    ? `Main Agent: 모인 요청 ${events.filter((e) => ["start", "input"].includes(e.kind)).length}건을 하나의 명세로 병합 중 · 명세 전까지 다른 Planner 요청은 이 실행에 합쳐집니다.`
+    : "4번 Gemini 메인: 반론을 종합해 명세를 작성하세요.";
   else if (run?.stage === "work") {
+    const coordinator = direct ? "Main Agent" : "4번 Gemini";
     const outstanding = tasks.filter((task) => task.status !== "done");
     next = outstanding.length ? outstanding.map((task) => {
       const children = outstanding.filter((child) => child.parent_id === task.id);
       const action = children.length ? `하위 작업 ${children.map((child) => "#" + child.id).join(", ")} 제출 대기` :
         task.status === "claimed" && task.expires * 1000 > Date.now() ? "구현 후 제출" : "작업 수락";
       return `${task.assignee}번 ${providerNames[task.provider] ?? task.provider} · #${task.id} ${action}`;
-    }).join(" / ") : tasks.length ? "4번 Gemini가 제출된 변경을 합치고 후보를 시험할 차례입니다." : "4번 Gemini가 명세를 파일별 작업으로 나눠 빌더에게 배정할 차례입니다.";
+    }).join(" / ") : tasks.length ? `${coordinator}가 제출된 변경을 합쳐 후보를 만들 차례입니다.` : `${coordinator}가 명세를 파일별 작업으로 나눠 빌더에게 배정할 차례입니다.`;
     if (run.round) next = `수정 후 재검토 준비 · ${next}`;
+  } else if (run?.stage === "review" && direct) {
+    const current = events.filter((e) => e.body.round === run.round);
+    const reports = current.filter((e) => e.kind === "test_report");
+    const reviews = current.filter((e) => e.kind === "review");
+    const authors = new Set(tasks.map((task) => task.assignee));
+    const free = [1, 2, 3, 4].filter((seat) => !authors.has(seat)).join("·") || "없음";
+    if (!reports.length) next = `${run.round}회차 시험 대기 · 구현하지 않은 좌석(${free})의 Tester가 후보를 시험해 보고합니다.`;
+    else if (!reviews.length) next = `시험 보고 ${reports.length}건(${reports.every((e) => e.body.passed) ? "통과" : "실패 포함"}) · Reviewer가 제출과 시험 결과를 취합해 Main에게 보고합니다.`;
+    else next = `시험 ${reports.length}건 · 검토 ${reviews.length}건 도착 · Main Agent가 요청 목표와 대조해 채택하거나 재작업을 지시합니다.`;
   } else if (run?.stage === "review") {
     const current = events.filter((e) => e.body.round === run.round && ["review", "reply"].includes(e.kind));
     const reviews = current.filter((e) => e.kind === "review");
@@ -1633,7 +1646,13 @@ function renderMapMetrics(map, live, run, tasks, events, stale) {
   const latestRevision = events.findLast((e) => e.kind === "revise");
   const hasCurrentCandidate = latestCandidate && (!latestRevision || latestCandidate.id > latestRevision.id);
   const reviews = hasCurrentCandidate ? events.filter((e) => ["review", "reply"].includes(e.kind) && e.body.round === run?.round) : [];
-  const values = live ? {
+  const direct = run?.workflow_version === 3;
+  const reports = hasCurrentCandidate ? events.filter((e) => ["test_report", "review"].includes(e.kind) && e.body.round === run?.round) : [];
+  const values = live && direct ? {
+    discussion: { value: new Set(events.filter((e) => ["start", "input"].includes(e.kind)).map((e) => e.seat)).size, total: 4, unit: "요청한 좌석 · 병합" },
+    build: { value: tasks.filter((t) => t.status === "done").length, total: tasks.length, unit: "완료된 작업" },
+    review: { value: new Set(reports.map((e) => e.kind)).size, total: 2, unit: hasCurrentCandidate ? `${run?.round || 1}회차 시험·검토 보고` : "후보 시험·검토 대기" },
+  } : live ? {
     discussion: { value: new Set(events.filter((e) => e.kind === "proposal").map((e) => e.seat)).size, total: 4, unit: "제안한 좌석" },
     build: { value: tasks.filter((t) => t.status === "done").length, total: tasks.length, unit: "완료된 작업" },
     review: { value: new Set(reviews.map((e) => `${e.kind}:${e.seat}:${e.provider}`)).size, total: 4, unit: hasCurrentCandidate ? `${run?.round || 1}회차 검토·답변` : "후보 검토·답변 대기" },
@@ -1645,6 +1664,12 @@ function renderMapMetrics(map, live, run, tasks, events, stale) {
   for (const [key, metric] of Object.entries(values)) {
     const box = map.querySelector(`[data-metric="${key}"]`);
     if (!box) continue;
+    const title = ({ discussion: direct ? "요청 병합" : "메인 제안", build: "빌더 제출", review: direct ? "시험·검토" : "교차 검토" })[key];
+    const heading = box.querySelector("h3");
+    if (heading && heading.textContent !== title) {
+      heading.textContent = title;
+      box.querySelector("progress")?.setAttribute("aria-label", `${title} 진행도`);
+    }
     const unavailable = live && !run;
     const unknownTotal = live && key === "build" && metric.total === 0;
     const text = unavailable || unknownTotal ? "—" : `${metric.value}/${metric.total}`;
