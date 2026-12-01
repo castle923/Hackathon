@@ -1131,7 +1131,7 @@ def main():
     parser.add_argument('--screenshots', type=lambda value: Path(value).resolve())
     screenshots = parser.parse_args().screenshots
     if screenshots:
-        if screenshots.is_relative_to(Path(__file__).resolve().parents[1]):
+        if screenshots.is_relative_to(Path(__file__).resolve().parents[2]):
             parser.error('screenshot directory must be outside the project workspace')
         screenshots.mkdir(parents=True, exist_ok=True)
     if not EDGE.is_file():

@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import call, patch
 
 import git_delivery as delivery
-import test_artifacts as fixture
+from tests import test_artifacts as fixture
 
 
 class GitDeliveryTest(unittest.TestCase):

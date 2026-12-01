@@ -30,7 +30,7 @@ except ModuleNotFoundError:
     websockets = None
 
 if websockets is not None:
-    from test_ui import CDP, EDGE, close_browser
+    from tests.test_ui import CDP, EDGE, close_browser
 
 
 @unittest.skipUnless(websockets is not None and EDGE.is_file(), "Edge and websockets are required")
