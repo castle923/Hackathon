@@ -173,7 +173,7 @@ class PublicEntryTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(request("/api/session", cookie=first)[2]["seat"], 1)
         self.assertEqual(request("/api/session", cookie=second)[2]["seat"], 2)
-        status, _, run = request("/api/call/start", {"request_id": "public-entry", "topic": "Public entry"},
+        status, _, run = request("/api/call/start", {"request_id": "public-entry", "topic": "Public entry", "mode": "proposal"},
                                  cookie=first)
         self.assertEqual(status, 200)
         query = {"run_id": run["run_id"]}

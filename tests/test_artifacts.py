@@ -44,7 +44,7 @@ class ArtifactTest(unittest.TestCase):
         return self.turn((4, "main", "gemini"), action, **data)
 
     def work(self):
-        self.run = self.turn((1, "main", "gemini"), "start", topic="테스트")["run_id"]
+        self.run = self.turn((1, "main", "gemini"), "start", topic="테스트", mode="proposal")["run_id"]
         mains = [(seat, "main", "gemini") for seat in range(1, 5)]
         proposals = [self.turn(actor, "post", kind="proposal", sentences=SENTENCES)["event_id"] for actor in mains]
         for i, actor in enumerate(mains):

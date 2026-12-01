@@ -28,7 +28,7 @@ class EngineTest(unittest.TestCase):
         return self.call(seat, 'main', 'gemini', 'post', run_id=self.run, kind=kind, sentences=self.sentences, refs=data.pop('refs', []), **data)['event_id']
 
     def prepare(self):
-        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제')['run_id']
+        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제', mode='proposal')['run_id']
         proposals = [self.post(i, 'proposal') for i in range(1, 5)]
         for i in range(1, 5):
             self.post(i, 'rebuttal', refs=[proposals[i % 4]])
@@ -102,7 +102,7 @@ class EngineTest(unittest.TestCase):
             self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=ids[0], lease=leases[0], artifact='a'*64, sentences=self.sentences)
 
     def test_sentence_boundaries_and_deadline(self):
-        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제')['run_id']
+        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제', mode='proposal')['run_id']
         for count in (14, 21):
             with self.assertRaises(ValueError):
                 self.call(1, 'main', 'gemini', 'post', run_id=self.run, kind='proposal', refs=[], sentences=['문장입니다.'] * count)
@@ -166,8 +166,8 @@ class EngineTest(unittest.TestCase):
                 self.call(4, 'main', 'gemini', 'delegate', run_id=self.run, title='다른 작업', paths=[path], assignee=3, provider='claude')
 
     def test_activity_scope_identity_expiry_and_revoke(self):
-        run1 = self.call(1, 'main', 'gemini', 'start', topic='첫 실행')['run_id']
-        run2 = self.call(2, 'main', 'gemini', 'start', topic='둘째 실행')['run_id']
+        run1 = self.call(1, 'main', 'gemini', 'start', topic='첫 실행', mode='proposal')['run_id']
+        run2 = self.call(2, 'main', 'gemini', 'start', topic='둘째 실행', mode='proposal')['run_id']
         now = time.time()
         data = {'run_id': run1, 'request_id': 'activity-fixed', 'state': 'thinking'}
         with patch('engine.time.time', return_value=now):
@@ -199,7 +199,7 @@ class EngineTest(unittest.TestCase):
         with closing(sqlite3.connect(path)) as db, db:
             db.execute('CREATE TABLE runs(id INTEGER PRIMARY KEY, topic TEXT NOT NULL, stage TEXT NOT NULL, candidate TEXT, round INTEGER NOT NULL DEFAULT 0)')
         old = Engine(path)
-        run = old.call(1, 'main', 'gemini', 'start', {'topic':'기존 DB', 'request_id':'old-start'})['run_id']
+        run = old.call(1, 'main', 'gemini', 'start', {'topic':'기존 DB', 'request_id':'old-start', 'mode':'proposal'})['run_id']
         old.call(1, 'main', 'gemini', 'activity', {'run_id':run, 'request_id':'old-activity', 'state':'waiting'})
         self.assertEqual(old.call(1, 'main', 'gemini', 'read', {'run_id':run})['activities'][0]['state'], 'waiting')
 
@@ -262,6 +262,11 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((runs[first], runs[second]), ('spec', 'spec'))
         with self.assertRaises(ValueError):
             self.call(1, 'planner', 'gemini', 'start', topic='셋', mode='other')
+        # Without a mode a member's request is a direct run for the Main Agent; the four-seat flow is opt-in.
+        plain = self.call(2, 'planner', 'gemini', 'start', topic='기본')['run_id']
+        legacy = self.call(2, 'planner', 'gemini', 'start', topic='제안', mode='proposal')['run_id']
+        versions = {r['id']: (r['workflow_version'], r['stage']) for r in self.call(4, 'planner', 'gemini', 'read')['runs']}
+        self.assertEqual((versions[plain], versions[legacy]), ((3, 'spec'), (2, 'proposal')))
         # The central Main Agent (seat 0) is outside the member seats and always starts direct runs.
         own = self.call(0, 'main', 'claude', 'start', topic='main 요청')['run_id']
         self.assertEqual({r['id']: r['workflow_version'] for r in self.call(0, 'main', 'claude', 'read')['runs']}[own], 3)

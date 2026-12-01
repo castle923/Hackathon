@@ -298,10 +298,14 @@ class Engine:
             if not isinstance(topic, str) or not topic.strip() or len(topic) > 1000:
                 raise ValueError('주제가 필요합니다.')
             mode = data.get('mode')
-            if mode not in (None, 'direct'):
-                raise ValueError("mode는 생략하거나 'direct'여야 합니다.")
-            # direct: one member's request goes straight to the main seat without the four-seat proposal gate.
-            version, stage = (3, 'spec') if mode == 'direct' or (seat == 0 and role == 'main') else (1 if role == 'main' else 2, 'proposal')
+            if mode not in (None, 'direct', 'proposal'):
+                raise ValueError("mode는 생략하거나 'direct' 또는 'proposal'이어야 합니다.")
+            # Default (direct): one member's request goes straight to the central Main Agent.
+            # 'proposal' keeps the older four-seat proposal/rebuttal flow and is opt-in.
+            if mode == 'proposal' and not (seat == 0 and role == 'main'):
+                version, stage = (1 if role == 'main' else 2), 'proposal'
+            else:
+                version, stage = 3, 'spec'
             run = db.execute('INSERT INTO runs(topic,stage,workflow_version) VALUES(?,?,?)', (topic.strip(), stage, version)).lastrowid
             event = self._event(db, run, seat, role, provider, 'start', {'topic': topic.strip()})
             return {'run_id': run, 'event_id': event}

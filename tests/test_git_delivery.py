@@ -20,7 +20,7 @@ class GitDeliveryTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.db = self.room.db
-        self.run = self.room.turn((0, "host", "host"), "start", topic="Git delivery")["run_id"]
+        self.run = self.room.turn((0, "host", "host"), "start", topic="Git delivery", mode="proposal")["run_id"]
         self.room.run = self.run
         self.remote = self.root / "origin.git"
         self.docs = f"docs/flowroom-run-{self.run}.md"

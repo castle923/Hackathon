@@ -5,7 +5,7 @@ KMS PC(이 호스트)는 대시보드 맵 **가운데에 있는 Main Agent**를 
 ## 구조
 
 ```
-요청(직접 요청) ──① room_start(mode=direct)──▶ Main Agent (KMS PC, 좌석 밖)
+요청(직접 요청) ──① room_start──▶ Main Agent (KMS PC, 좌석 밖)
                                                 │ ② spec → room_delegate
                                                 ▼
                                 1번 좌석 Builder (DESKTOP-9OB5UG0: Codex·Claude)
@@ -87,4 +87,4 @@ Set-Location $dir
 - 대시보드의 **새 실행 주제**에 입력한다. 호스트 관리자 화면에서도 입력할 수 있다.
 - 또는 Main이나 좌석의 Gemini에게 아래처럼 요청한다.
 
-  > room_start로 mode="direct", topic="<요청 내용>"을 보내 줘.
+  > room_start로 topic="<요청 내용>"을 보내 줘. (mode를 생략하면 Main이 바로 맡는 직접 요청이다.)
