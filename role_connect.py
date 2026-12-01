@@ -2,6 +2,7 @@
 import argparse
 import getpass
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -10,11 +11,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 import bridge
 from agy_runtime import prepare_python
 from antigravity_connect import ROOT, room_address
-from runner import Runner, print_status
+from runner import Runner, follow_all, print_status
 
 
 COMMON_TOOLS = ['room_read', 'room_next', 'room_activity', 'room_ask', 'room_wait']
@@ -75,7 +77,37 @@ def remember_address(origin):
         path.write_text(origin + '\n', encoding='utf-8')
 
 
-def profile_works(origin, profile):
+def is_lan(origin):
+    """True for unencrypted HTTP to a private (non-loopback) IP, which needs explicit trust."""
+    parts = urlsplit(origin)
+    if parts.scheme != 'http':
+        return False
+    try:
+        return not ipaddress.ip_address(parts.hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def lan_trust(origin, profile, flag, *, ask=input):
+    if not is_lan(origin):
+        return False
+    try:
+        if bridge.load_profile(profile).get('trusted_lan') is True:
+            return True
+    except FileNotFoundError:
+        pass
+    if flag:
+        return True
+    try:
+        answer = ask(f'{origin} 은 암호화되지 않은 LAN 주소입니다. 같은 망을 신뢰하고 연결하려면 y를 입력하세요: ')
+    except EOFError:
+        raise RuntimeError('LAN 주소는 --trusted-lan 옵션으로 신뢰를 지정해야 합니다.') from None
+    if answer.strip().lower() not in ('y', 'yes'):
+        raise RuntimeError('LAN 연결을 취소했습니다.')
+    return True
+
+
+def profile_works(origin, profile, lan=False):
     """Return True when a saved token for this room still reads the room."""
     try:
         saved = bridge.load_profile(profile)
@@ -84,7 +116,7 @@ def profile_works(origin, profile):
     if saved['url'] != origin:
         return False
     try:
-        bridge.request(origin, '/api/call/read', {'after': 0, 'limit': 1}, saved['token'])
+        bridge.request(origin, '/api/call/read', {'after': 0, 'limit': 1}, saved['token'], trusted_lan=lan)
     except bridge.RoomHTTPError as error:
         if error.status in (401, 403):
             return False
@@ -92,17 +124,17 @@ def profile_works(origin, profile):
     return True
 
 
-def pair(origin, profile, client, role, *, read_code=getpass.getpass):
+def pair(origin, profile, client, role, *, read_code=getpass.getpass, lan=False):
     print(f'협업방 브라우저 왼쪽의 “CLI 연결 코드”에서 역할 {ROLE_NAMES[role]}, 클라이언트 {CLIENT_NAMES[client]}를 고르고 '
           '“일회용 코드 발급”을 누르세요. 코드는 5분 동안 한 번만 쓸 수 있습니다.')
     code = read_code('연결 코드(입력한 글자는 보이지 않습니다): ').strip()
     if not code:
         raise ValueError('연결 코드가 필요합니다.')
-    result = bridge.request(origin, '/api/bridge-exchange', {'code': code})
+    result = bridge.request(origin, '/api/bridge-exchange', {'code': code}, trusted_lan=lan)
     token = result.get('token')
     if not isinstance(token, str) or not token:
         raise ValueError('서버가 유효한 연결 토큰을 반환하지 않았습니다.')
-    bridge.save_profile(profile, origin, token)
+    bridge.save_profile(profile, origin, token, trusted_lan=lan)
     print('역할 연결 코드를 확인했습니다.')
 
 
@@ -177,26 +209,30 @@ def cli_argv(client, executable, role, config_path, entry, role_dir):
     return argv + ['-']
 
 
-def open_runs(origin, token):
-    runs = bridge.request(origin, '/api/call/read', {'after': 0, 'limit': 1}, token).get('runs')
+def open_runs(origin, token, lan=False):
+    runs = bridge.request(origin, '/api/call/read', {'after': 0, 'limit': 1}, token, trusted_lan=lan).get('runs')
     if not isinstance(runs, list):
         raise ValueError('협업방 실행 목록을 읽을 수 없습니다.')
     return [run for run in runs if isinstance(run, dict) and type(run.get('id')) is int
             and run.get('stage') not in CLOSED_STAGES]
 
 
+ALL_RUNS = 0
+
+
 def choose_run(runs):
     if not runs:
-        raise RuntimeError('진행 중인 실행이 없습니다. 팀에서 새 주제를 시작한 뒤 다시 실행하세요.')
-    options = {}
+        print('진행 중인 실행이 없어 새 요청을 기다리며 모든 실행을 따라갑니다.')
+        return ALL_RUNS
+    options = {ALL_RUNS: '진행 중인 모든 실행 따라가기 (직접 요청 방식 권장)'}
     for run in sorted(runs, key=lambda item: item['id'], reverse=True):
         topic = str(run.get('topic') or '').strip().splitlines()
         options[run['id']] = f'#{run["id"]} · {run.get("stage")} · {(topic[0] if topic else "")[:40]}'
     return choose('팀이 정한 실행 번호를 고르세요.', options)
 
 
-def check_actor(origin, token, run_id, client, role):
-    actor = bridge.request(origin, '/api/call/next', {'run_id': run_id, 'after': 0}, token).get('actor')
+def check_actor(origin, token, run_id, client, role, lan=False):
+    actor = bridge.request(origin, '/api/call/next', {'run_id': run_id, 'after': 0}, token, trusted_lan=lan).get('actor')
     if not isinstance(actor, dict) or actor.get('role') != role or actor.get('provider') != client:
         raise RuntimeError(f'이 연결 코드는 다른 역할로 발급되었습니다(서버 응답: {actor}). '
                            '--reconnect로 다시 실행해 올바른 역할의 코드를 입력하세요.')
@@ -206,23 +242,32 @@ def check_actor(origin, token, run_id, client, role):
 def start(args):
     role = args.role or choose('맡을 역할을 고르세요.', ROLE_NAMES)
     client = args.client or choose('사용할 CLI를 고르세요.', CLIENT_NAMES)
-    origin = room_address(args.room)
+    origin = room_address(args.room, trusted_lan=True)
     executable = find_cli(client)
     profile = profile_name(origin, client, role)
-    if args.reconnect or not profile_works(origin, profile):
-        pair(origin, profile, client, role)
+    lan = lan_trust(origin, profile, args.trusted_lan)
+    if args.reconnect or not profile_works(origin, profile, lan):
+        pair(origin, profile, client, role, lan=lan)
     remember_address(origin)
     token = bridge.load_profile(profile)['token']
     python = prepare_python()
     role_dir = Path.home() / 'Flowroom' / profile
     config_path, entry = prepare_role_dir(role_dir, client, python, profile)
-    run_id = args.run_id or choose_run(open_runs(origin, token))
-    actor = check_actor(origin, token, run_id, client, role)
-    print(f'{actor.get("seat")}번 좌석 {CLIENT_NAMES[client]} {ROLE_NAMES[role]} · 역할 폴더 {role_dir}')
+    runs = open_runs(origin, token, lan)
+    run_id = ALL_RUNS if args.all_runs else (args.run_id or choose_run(runs))
+    probe = run_id or max((run['id'] for run in runs), default=None)
+    if probe is not None:
+        actor = check_actor(origin, token, probe, client, role, lan)
+        print(f'{actor.get("seat")}번 좌석 {CLIENT_NAMES[client]} {ROLE_NAMES[role]} · 역할 폴더 {role_dir}')
+    else:
+        print(f'{CLIENT_NAMES[client]} {ROLE_NAMES[role]} · 역할 폴더 {role_dir} (실행이 생기면 역할을 확인합니다)')
     print(f'처음 쓰는 PC라면 {CLIENT_NAMES[client]}에 로그인되어 있어야 합니다. 로그인하지 않았다면 Ctrl+C로 멈추고 '
           f'터미널에서 {client}를 한 번 열어 로그인한 뒤 다시 실행하세요.')
     argv = cli_argv(client, executable, role, config_path, entry, role_dir)
-    Runner(profile, run_id, argv, str(role_dir), timeout=RUNNER_TIMEOUT, log=print_status).run()
+    if run_id == ALL_RUNS:
+        follow_all(profile, argv, str(role_dir), timeout=RUNNER_TIMEOUT, log=print_status)
+    else:
+        Runner(profile, run_id, argv, str(role_dir), timeout=RUNNER_TIMEOUT, log=print_status).run()
     return 0
 
 
@@ -232,6 +277,8 @@ def main():
     parser.add_argument('--client', choices=sorted(CLIENT_NAMES))
     parser.add_argument('--room', help='팀 HTTPS 주소')
     parser.add_argument('--run-id', type=int, help='실행 번호')
+    parser.add_argument('--all-runs', action='store_true', help='진행 중인 모든 실행을 따라감 (직접 요청 방식)')
+    parser.add_argument('--trusted-lan', action='store_true', help='사설망 HTTP 주소(예: http://192.168.0.99:7410)를 신뢰')
     parser.add_argument('--reconnect', action='store_true', help='저장된 연결 대신 새 연결 코드를 입력')
     args = parser.parse_args()
     try:

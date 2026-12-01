@@ -25,6 +25,17 @@ class RoleConnectTest(unittest.TestCase):
         self.python = Path(os.sys.executable)
         self.entry = {'command': str(self.python), 'args': ['-I', '-B', 'C:/kit/bridge.py', 'serve', '--profile', 'p']}
 
+    def test_lan_address_needs_explicit_or_saved_trust(self):
+        lan = 'http://192.168.0.99:7410'
+        self.assertFalse(role_connect.lan_trust(ORIGIN, 'p', False))
+        self.assertFalse(role_connect.lan_trust('http://127.0.0.1:8787', 'p', False))
+        self.assertTrue(role_connect.lan_trust(lan, 'p', True))
+        self.assertTrue(role_connect.lan_trust(lan, 'p', False, ask=lambda prompt: 'y'))
+        with self.assertRaisesRegex(RuntimeError, '취소'):
+            role_connect.lan_trust(lan, 'p', False, ask=lambda prompt: 'n')
+        bridge.save_profile('p', lan, 'fixture', trusted_lan=True)
+        self.assertTrue(role_connect.lan_trust(lan, 'p', False, ask=lambda prompt: 'n'))
+
     def test_profile_name_is_per_room_role_and_client(self):
         name = role_connect.profile_name(ORIGIN, 'claude', 'builder')
         bridge.profile_path(name)
@@ -86,8 +97,11 @@ class RoleConnectTest(unittest.TestCase):
         runs = [{'id': 1, 'stage': 'accepted', 'topic': 'old'}, {'id': 3, 'stage': 'proposal', 'topic': '앱\n주제'}]
         with patch.object(bridge, 'request', return_value={'runs': runs}):
             self.assertEqual([run['id'] for run in role_connect.open_runs(ORIGIN, 't')], [3])
-        with patch('builtins.input', return_value='1'):
+        with patch('builtins.input', return_value='2'):
             self.assertEqual(role_connect.choose_run([runs[1]]), 3)
+        with patch('builtins.input', return_value='1'):
+            self.assertEqual(role_connect.choose_run([runs[1]]), role_connect.ALL_RUNS)
+        self.assertEqual(role_connect.choose_run([]), role_connect.ALL_RUNS)
         actor = {'seat': 2, 'role': 'builder', 'provider': 'claude'}
         with patch.object(bridge, 'request', return_value={'actor': actor}):
             self.assertEqual(role_connect.check_actor(ORIGIN, 't', 3, 'claude', 'builder'), actor)
@@ -102,14 +116,14 @@ class RoleConnectTest(unittest.TestCase):
             if endpoint.endswith('/next'):
                 return {'actor': actor}
             return {'runs': [{'id': 3, 'stage': 'proposal', 'topic': '앱'}]}
-        args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=None, reconnect=False)
+        args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=None, reconnect=False, trusted_lan=False, all_runs=False)
         with patch.object(role_connect, 'ROOT', self.root), \
              patch.object(Path, 'home', return_value=self.root), \
              patch.object(role_connect, 'find_cli', return_value=self.python), \
              patch.object(role_connect, 'prepare_python', return_value=self.python), \
              patch.object(role_connect, 'pair') as paired, \
              patch.object(bridge, 'request', side_effect=server), \
-             patch('builtins.input', return_value='1'), \
+             patch('builtins.input', return_value='2'), \
              patch.object(role_connect, 'Runner') as runner:
             bridge.save_profile(role_connect.profile_name(ORIGIN, 'claude', 'builder'), ORIGIN, 'fixture')
             self.assertEqual(role_connect.start(args), 0)
@@ -122,7 +136,7 @@ class RoleConnectTest(unittest.TestCase):
         self.assertEqual((self.root / 'team-address.txt').read_text(encoding='utf-8').strip(), ORIGIN)
 
     def test_address_saved_only_after_pairing_succeeds(self):
-        args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=3, reconnect=True)
+        args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=3, reconnect=True, trusted_lan=False, all_runs=False)
         with patch.object(role_connect, 'ROOT', self.root), \
              patch.object(role_connect, 'find_cli', return_value=self.python), \
              patch.object(role_connect, 'pair', side_effect=bridge.RoomHTTPError(400, 'bad code')):
