@@ -400,16 +400,75 @@ class Runner:
                 raise
 
 
+CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
+
+
+def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=bridge.request, log=None, rounds=None):
+    """Serve every open run for this role, so direct requests (one run per request) need no restart."""
+    log = log or (lambda message: None)
+    credentials = bridge.load_profile(profile)
+    transport = {'trusted_lan': True} if credentials.get('trusted_lan') is True else {}
+    runners, skipped = {}, set()
+    with profile_lock(profile):
+        log('진행 중인 모든 실행을 따라갑니다. 내 차례가 오면 CLI를 자동으로 시작합니다. 종료: Ctrl+C')
+        while rounds is None or rounds > 0:
+            if rounds is not None:
+                rounds -= 1
+            try:
+                runs = request(credentials['url'], '/api/call/read', {'after': 0, 'limit': 1}, credentials['token'],
+                               **transport).get('runs')
+            except RuntimeError as error:
+                if not is_transient(error):
+                    raise
+                time.sleep(poll)
+                continue
+            if not isinstance(runs, list):
+                raise ValueError('협업방 실행 목록을 읽을 수 없습니다.')
+            open_ids = sorted(r['id'] for r in runs if isinstance(r, dict) and type(r.get('id')) is int
+                              and r.get('stage') not in CLOSED_STAGES)
+            for run_id in open_ids:
+                if run_id in skipped:
+                    continue
+                runner = runners.get(run_id)
+                if runner is None:
+                    runner = runners[run_id] = Runner(profile, run_id, argv, cwd, poll=poll, timeout=timeout,
+                                                      retries=retries, request=request, log=log)
+                try:
+                    data = runner.idle_next()
+                    if data['active'] and data['runnable']:
+                        log(f'실행 #{run_id}에서 내 차례입니다.')
+                        runner.execute(data)
+                except RuntimeError as error:
+                    if is_transient(error):
+                        continue
+                    # One broken run must not stop the others; it is left for manual recovery.
+                    skipped.add(run_id)
+                    log(f'실행 #{run_id}을 건너뜁니다: {error}')
+                    try:
+                        runner.presence('error')
+                    except Exception:
+                        pass
+            for run_id in set(runners) - set(open_ids):
+                del runners[run_id]
+            time.sleep(poll)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', required=True)
-    parser.add_argument('--run-id', type=int, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument('--run-id', type=int)
+    target.add_argument('--all-runs', action='store_true', help='진행 중인 모든 실행을 따라감')
     parser.add_argument('--cwd', required=True, help='신뢰하는 로컬 작업 폴더의 절대 경로')
     parser.add_argument('--argv-json', required=True, help='운영자가 지정한 로컬 CLI 실행 파일과 인자의 JSON 배열')
     parser.add_argument('--poll', type=int, default=3)
     parser.add_argument('--timeout', type=int, default=900)
     parser.add_argument('--retry-interrupted', type=int, choices=(0, 1), default=0)
     args = parser.parse_args()
+    if args.all_runs:
+        follow_all(args.profile, json.loads(args.argv_json), args.cwd, poll=args.poll, timeout=args.timeout,
+                   retries=args.retry_interrupted, log=print_status)
+        return
     Runner(args.profile, args.run_id, json.loads(args.argv_json), args.cwd, poll=args.poll,
            timeout=args.timeout, retries=args.retry_interrupted, log=print_status).run()
 

@@ -36,6 +36,18 @@ py -3 -B -X utf8 -c "import agy_runtime as a; print(a.prepare_python())"
 
 ## 3. 역할 연결 (역할마다 반복)
 
+**간단한 방법**: 키트 폴더(`%USERPROFILE%\Flowroom\kit\Flowroom`)의 PowerShell에서 역할마다 아래를 실행하면 연결, MCP 설정, 자동 러너 시작이 한 번에 끝난다. 아래 `<...>` 자리에는 이 PC의 역할에 맞는 값을 넣는다.
+
+```powershell
+& '.\CLI-역할-연결.cmd' --room http://192.168.0.99:7410 --trusted-lan --all-runs --role <builder|reviewer> --client <codex|claude>
+```
+
+- 연결 코드를 물으면 사람이 붙여넣는다.
+- 러너 창은 진행 중인 모든 실행을 따라간다. 창을 열어 두고, 끝낼 때는 `Ctrl+C`를 누른다.
+- 아래 수동 절차와 5장의 지시문은 러너 대신 대화형 CLI를 쓸 때 사용한다.
+
+**수동 방법**:
+
 역할마다 아래 순서를 한 번씩 반복한다.
 
 1. **사람**: 브라우저 **CLI 연결 코드**에서 역할과 공급자를 고르고 코드를 발급한다. 코드는 5분 동안 한 번만 쓸 수 있다.

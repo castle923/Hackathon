@@ -15,7 +15,7 @@ from runner import profile_lock
 ROOT = Path(__file__).resolve().parent
 
 
-def room_address(value=None):
+def room_address(value=None, trusted_lan=False):
     if value is None:
         address_file = ROOT / 'team-address.txt'
         if address_file.is_file():
@@ -25,7 +25,7 @@ def room_address(value=None):
             value, _ = get_saved_origin()
         if value is None:
             value = input('호스트에게 받은 팀 HTTPS 주소를 붙여넣으세요: ').strip()
-    return bridge.validate_url(value)
+    return bridge.validate_url(value, trusted_lan=trusted_lan)
 
 
 def check_profile(origin, token):

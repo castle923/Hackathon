@@ -40,6 +40,23 @@ class RunnerTests(unittest.TestCase):
         return runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root),
                              poll=1, timeout=10, request=self.request, **kwargs)
 
+    def test_follow_all_serves_each_open_run_and_skips_closed(self):
+        served = []
+
+        def request(url, endpoint, data, token, **kwargs):
+            if endpoint.endswith('/read'):
+                return {'runs': [{'id': 7, 'stage': 'work'}, {'id': 8, 'stage': 'accepted'}, {'id': 9, 'stage': 'review'}]}
+            if endpoint.endswith('/runner_next'):
+                run = data['run_id']
+                served.append(run)
+                return {'run_id': run, 'active': True, 'runnable': False, 'action_key': None,
+                        'instruction': '대기', 'deadline': None, 'task_id': None}
+            return {'ok': True}
+
+        with patch('runner.time.sleep'):
+            runner.follow_all('seat1', [MOCK_PYTHON], str(self.root), request=request, rounds=2)
+        self.assertEqual(served, [7, 9, 7, 9])
+
     def test_trusted_lan_profile_reaches_runner_transport(self):
         credentials = {'url': 'http://192.168.70.2:7410', 'token': 'not-real', 'trusted_lan': True}
         with patch('bridge.load_profile', return_value=credentials), patch('bridge.build_opener') as opener:
