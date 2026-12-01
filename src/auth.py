@@ -287,10 +287,13 @@ class Auth:
                      self.clock() + BRIDGE_CODE_SECONDS))
         return {"code": code, "expires_in": BRIDGE_CODE_SECONDS}
 
-    def revoke_main(self):
+    def revoke_main(self, engine_revoke=None):
         with self.transaction() as conn:
             conn.execute("DELETE FROM bridge_codes WHERE seat=0 AND role='main'")
             conn.execute("DELETE FROM sessions WHERE seat=0 AND role='main'")
+        if engine_revoke is not None:
+            # Clear the Main Agent's activity so the dashboard stops showing it as working.
+            engine_revoke(0)
         return {"seat": 0, "status": "revoked"}
 
     def bridge_exchange(self, data):

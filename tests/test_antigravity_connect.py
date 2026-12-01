@@ -25,6 +25,14 @@ class ConnectTest(unittest.TestCase):
         with patch.object(launch, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
             self.assertEqual(launch.room_address(), self.origin)
 
+    def test_saved_lan_address_from_role_launcher_falls_back_to_prompt(self):
+        (self.root / 'team-address.txt').write_text('http://192.168.0.99:7410\n', encoding='utf-8')
+        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', return_value=self.origin) as prompt:
+            self.assertEqual(launch.room_address(), self.origin)
+            prompt.assert_called_once()
+        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
+            self.assertEqual(launch.room_address(trusted_lan=True), 'http://192.168.0.99:7410')
+
     def test_public_kit_prompts_for_team_address(self):
         with patch.object(launch, 'ROOT', self.root), patch('builtins.input', return_value=self.origin + '/') as prompt:
             self.assertEqual(launch.room_address(), self.origin)

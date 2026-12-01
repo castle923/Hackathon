@@ -16,7 +16,10 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
-import websockets
+try:
+    import websockets
+except ModuleNotFoundError:  # optional browser regression; skipped by unittest discovery without it
+    websockets = None
 from artifacts import Artifacts
 from demo_files import FILES
 from engine import Engine
@@ -1130,6 +1133,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--screenshots', type=lambda value: Path(value).resolve())
     screenshots = parser.parse_args().screenshots
+    if websockets is None:
+        parser.error('this browser regression needs the websockets package: python -m pip install websockets')
     if screenshots:
         if screenshots.is_relative_to(Path(__file__).resolve().parents[2]):
             parser.error('screenshot directory must be outside the project workspace')
