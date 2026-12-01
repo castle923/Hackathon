@@ -192,8 +192,8 @@ class Rehearsal:
 
     async def start_and_delegate(self):
         async with self.group(MAINS) as clients:
-            first = await self.call(clients[MAINS[0]], "start", topic=TOPIC, request_id="starter")
-            repeated = await self.call(clients[MAINS[0]], "start", topic=TOPIC, request_id="starter")
+            first = await self.call(clients[MAINS[0]], "start", topic=TOPIC, request_id="starter", mode="proposal")
+            repeated = await self.call(clients[MAINS[0]], "start", topic=TOPIC, request_id="starter", mode="proposal")
             check(repeated == first, "Start retry changed the run or event")
             self.run = first["run_id"]
             proposals, rebuttals = [], []

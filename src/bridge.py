@@ -179,7 +179,7 @@ def request(url, endpoint, data, token=None, *, trusted_lan=False):
 
 HELP = {
     'activity': '현재 역할의 실제 상태만 보고: run_id, request_id, state(thinking|working|waiting). 90초 후 만료되므로 상태가 계속될 때 새 request_id로 갱신하세요. 내용·추론은 보내지 마세요.',
-    'start': "topic, request_id, mode='direct'로 요청을 main에게 바로 보냅니다. main이 명세·배분·취합·최종 검토를 맡습니다. mode를 빼면 네 좌석 제안·반론 방식입니다.",
+    'start': "topic, request_id로 요청을 Main Agent에게 바로 보냅니다. Main이 명세·배분·취합·최종 검토를 맡습니다. 네 좌석 제안·반론 방식이 필요할 때만 mode='proposal'을 넣습니다.",
     'read': 'run_id(선택), after(선택)로 작업, 사건과 커서를 읽습니다.',
     'next': 'run_id와 after로 현재 역할의 상태와 다음 행동을 확인합니다.',
     'ask': '현재 작업에 사람의 결정이 꼭 필요하면 run_id, request_id, text로 질문합니다. room_next에서 답변을 확인하세요.',
