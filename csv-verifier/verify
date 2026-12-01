@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Independent black-box profile for the room's Python CSV exercise."""
+
+import csv
+import ctypes
+import io
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import secrets
+import selectors
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+
+
+INPUT_LIMIT = 800_000
+OUTPUT_LIMIT = 32_768
+HEADER = ["구역", "처리 완료", "대기"]
+STATUSES = HEADER[1:]
+PR_GET_DUMPABLE = 3
+PR_SET_DUMPABLE = 4
+
+
+def isolate_supervisor():
+    if sys.platform != "linux" or os.geteuid() == 0:
+        raise RuntimeError("검증기는 Linux 비특권 사용자로 실행해야 합니다.")
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    prctl.argtypes = [ctypes.c_int, *[ctypes.c_ulong] * 4]
+    if prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 or prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "검증기 non-dumpable 설정 실패")
+
+
+def read_files(stream):
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("중복 파일 경로입니다.")
+        return dict(pairs)
+
+    body = stream.read(INPUT_LIMIT + 1)
+    if len(body) > INPUT_LIMIT:
+        raise ValueError("후보가 입력 한도를 넘었습니다.")
+    files = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(files, dict) or not 1 <= len(files) <= 100 or "summary_cli.py" not in files:
+        raise ValueError("summary_cli.py가 포함된 파일 맵이 필요합니다.")
+    names = set()
+    for name, text in files.items():
+        if (len(name) > 180 or name != unicodedata.normalize("NFC", name)
+                or any(not re.fullmatch(r"[\w-][\w. -]*", part) or part.endswith((".", " "))
+                       for part in name.split("/")) or not isinstance(text, str) or "\0" in text):
+            raise ValueError("경로 또는 소스 텍스트가 올바르지 않습니다.")
+        key = name.casefold()
+        if key in names or any(key.startswith(prior + "/") or prior.startswith(key + "/") for prior in names):
+            raise ValueError("파일 경로가 겹칩니다.")
+        names.add(key)
+        text.encode("utf-8", "strict")
+    return files
+
+
+def child_limits():
+    resource.setrlimit(resource.RLIMIT_NPROC, (1, 1))
+    resource.setrlimit(resource.RLIMIT_CPU, (2, 3))
+    resource.setrlimit(resource.RLIMIT_AS, (112 * 1024 * 1024,) * 2)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024,) * 2)
+
+
+def execute(project, input_path):
+    process = subprocess.Popen([sys.executable, "-E", "-s", "-B", "-X", "utf8", "summary_cli.py", str(input_path)],
+                               cwd=project, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               close_fds=True, env={"PATH": "/usr/local/bin:/usr/bin:/bin"}, preexec_fn=child_limits)
+    deadline = time.monotonic() + 4
+    output = {process.stdout: bytearray(), process.stderr: bytearray()}
+    try:
+        with selectors.DefaultSelector() as selector:
+            for stream in output:
+                selector.register(stream, selectors.EVENT_READ)
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("후보가 시험 제한 시간 안에 종료하지 않았습니다.")
+                for key, _ in selector.select(remaining):
+                    chunk = os.read(key.fd, 4096)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    output[key.fileobj].extend(chunk)
+                    if len(output[key.fileobj]) > OUTPUT_LIMIT:
+                        raise ValueError("후보 출력이 한도를 넘었습니다.")
+        status = process.wait(timeout=max(0, deadline - time.monotonic()))
+        if status < 0:
+            raise ValueError("후보 프로세스가 신호로 종료되었습니다.")
+        return status, output[process.stdout].decode("utf-8"), output[process.stderr].decode("utf-8")
+    finally:
+        process.stdout.close()
+        process.stderr.close()
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=.5)
+
+
+def run_case(files, rows):
+    with tempfile.TemporaryDirectory(prefix="team-room-csv-", dir="/tmp") as name:
+        workspace = Path(name)
+        project = workspace / "project"
+        project.mkdir()
+        input_path = workspace / "input.csv"
+        if rows is not None:
+            with input_path.open("x", encoding="utf-8", newline="") as stream:
+                csv.writer(stream).writerows([("ID", "구역", "상태"), *rows])
+        for path, text in files.items():
+            target = project / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("x", encoding="utf-8", newline="") as stream:
+                stream.write(text)
+        return execute(project, input_path)
+
+
+def dataset():
+    label = secrets.token_hex(3)
+    counts = {area: [1 + secrets.randbelow(4), secrets.randbelow(4)] for area in ("A", "B", f"현장,{label}")}
+    rows = [(f"OK-{label}-{area_index}-{status_index}-{n}", area, status)
+            for area_index, (area, values) in enumerate(counts.items())
+            for status_index, (status, count) in enumerate(zip(STATUSES, values)) for n in range(count)]
+    excluded = [f"SKIP-{label}-0", f"SKIP-{label}-1"]
+    rows.extend(zip(excluded, ("A", "제외 구역"), ("", "지원하지 않음")))
+    secrets.SystemRandom().shuffle(rows)
+    expected = [HEADER, *[[area, *map(str, values)] for area, values in sorted(counts.items())]]
+    return rows, expected, excluded
+
+
+def suite(files):
+    rows, expected, excluded = dataset()
+    checks = {}
+    for name, items in (("mixed", rows), ("reversed", list(reversed(rows)))):
+        status, stdout, stderr = run_case(files, items)
+        try:
+            actual = list(csv.reader(io.StringIO(stdout), strict=True))
+        except csv.Error:
+            actual = None
+        checks[f"{name}_csv"] = status == 0 and actual == expected
+        checks[f"{name}_exclusion"] = status == 0 and "OK-" not in stderr and all(
+            sum(ticket in line and any(char.isalpha() for char in line.replace(ticket, ""))
+                for line in stderr.splitlines()) == 1 for ticket in excluded)
+    status, stdout, stderr = run_case(files, None)
+    checks["missing_file"] = status != 0 and not stdout.strip() and bool(stderr.strip())
+    return checks
+
+
+def main():
+    def terminate(*_):
+        raise InterruptedError("검증이 중단되었습니다.")
+
+    signal.signal(signal.SIGTERM, terminate)
+    try:
+        if os.getpid() != 1:
+            raise RuntimeError("검증기는 격리 컨테이너의 PID 1이어야 합니다.")
+        isolate_supervisor()
+        checks = suite(read_files(sys.stdin.buffer))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"CSV 검증 중단 ({type(error).__name__})", file=sys.stderr)
+        return 1
+    print(json.dumps({"checks": checks}, separators=(",", ":")), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

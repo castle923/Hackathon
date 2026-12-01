@@ -1,0 +1,10 @@
+.venv/
+.room-state/
+__pycache__/
+*.credential
+*.sqlite3
+*.sqlite3-*
+/team-address.txt
+/team-antigravity.zip
+/team-room-kit.zip
+/.kit-*.tmp

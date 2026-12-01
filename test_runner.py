@@ -1,0 +1,341 @@
+import json
+import socket
+import threading
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import runner
+import bridge
+
+MOCK_PYTHON = getattr(sys, '_base_executable', sys.executable)
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='room-runner-test-')
+        self.root = Path(self.temp.name)
+        self.addCleanup(self.temp.cleanup)
+        self.env = patch.dict(os.environ, {'TEAM_ROOM_HOME': str(self.root)})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.profile = patch('bridge.load_profile', return_value={'url': 'http://127.0.0.1:1', 'token': 'not-real'})
+        self.profile.start()
+        self.addCleanup(self.profile.stop)
+        self.calls = []
+        self.instruction = {'run_id': 7, 'active': True, 'runnable': True, 'action_key': 'run7:proposal:seat1',
+                            'instruction': '제안을 작성하세요.', 'deadline': 9999999999, 'task_id': None}
+
+    def request(self, url, endpoint, data, token):
+        self.calls.append((endpoint, data.copy(), token))
+        if endpoint.endswith('/runner_next'):
+            return self.instruction.copy()
+        if endpoint.endswith('/read'):
+            return {'runs': [{'id': 7, 'stage': 'proposal'}]}
+        return {'ok': True}
+
+    def make(self, code, **kwargs):
+        return runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root),
+                             poll=1, timeout=10, request=self.request, **kwargs)
+
+    def test_trusted_lan_profile_reaches_runner_transport(self):
+        credentials = {'url': 'http://192.168.70.2:7410', 'token': 'not-real', 'trusted_lan': True}
+        with patch('bridge.load_profile', return_value=credentials), patch('bridge.build_opener') as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b'{"ok":true}'
+            work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', 'pass'], str(self.root))
+            self.assertEqual(work.call('read', {'run_id': 7}), {'ok': True})
+            routed = opener.return_value.open.call_args.args[0]
+            self.assertEqual(routed.full_url, credentials['url'] + '/api/call/read')
+            self.assertEqual(routed.get_header('Authorization'), 'Bearer not-real')
+
+    def test_one_action_and_no_secret_in_prompt(self):
+        target = self.root / 'received.txt'
+        code = "import pathlib,sys; p=pathlib.Path(sys.argv[1]); p.write_text(sys.stdin.read(),encoding='utf-8')"
+        def progressed(url, endpoint, data, token):
+            if endpoint.endswith('/runner_next') and target.exists():
+                return {'run_id': 7, 'active': True, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code, str(target)], str(self.root), poll=1,
+                             timeout=10, request=progressed)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'done')
+        prompt = target.read_text(encoding='utf-8')
+        self.assertIn('room_next', prompt)
+        self.assertIn('room_read', prompt)
+        self.assertNotIn('not-real', prompt)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['attempts'], 1)
+        self.assertTrue(any(path.endswith('/read') for path, _, _ in self.calls))
+        self.assertTrue(all(path.endswith(('/runner_next','/runner_presence','/read')) for path, _, _ in self.calls))
+
+    def test_changed_action_is_never_started(self):
+        work = self.make("raise SystemExit('must not run')")
+        self.instruction['runnable'] = False
+        self.instruction['action_key'] = None
+        first = {'run_id': 7, 'active': True, 'runnable': True, 'action_key': 'old', 'instruction': 'x'}
+        work.execute(first)
+        self.assertEqual(work.state['old']['phase'], 'obsolete')
+        self.assertIsNone(work.child)
+
+    def test_interrupted_unknown_fails_closed(self):
+        work = self.make('pass', retries=1)
+        work.mark(self.instruction['action_key'], 'running', 1)
+        with self.assertRaisesRegex(RuntimeError, '불명확'):
+            work.execute(self.instruction)
+
+    def test_failed_retry_is_explicit_and_bounded(self):
+        work = self.make('raise SystemExit(2)', retries=1)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'failed')
+        work.execute(self.instruction)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['attempts'], 2)
+
+    def test_explicit_local_command_and_structured_response_required(self):
+        with self.assertRaises(ValueError):
+            runner.Runner('seat1', 7, ['python'], str(self.root), request=self.request)
+        for response in ({'run_id': 7, 'active': True, 'runnable': True, 'action_key': None, 'instruction': 'x'},
+                         {'run_id': 8, 'active': True, 'runnable': False, 'action_key': None},
+                         {'run_id': 7, 'active': False, 'runnable': True, 'action_key': 'x', 'instruction': 'x'}):
+            with self.assertRaises(ValueError):
+                runner.validate_instruction(response, 7)
+
+    def test_revocation_interrupts_owned_child(self):
+        next_calls = 0
+        def revoke(url, endpoint, data, token):
+            nonlocal next_calls
+            if endpoint.endswith('/runner_next'):
+                next_calls += 1
+                if next_calls > 1:
+                    import time
+                    time.sleep(.5)
+                    raise RuntimeError('권한 철회')
+            return self.request(url, endpoint, data, token)
+        code = "import signal,sys,time; signal.signal(getattr(signal,'SIGBREAK',signal.SIGTERM), lambda *_: sys.exit(0)); sys.stdin.read(); end=time.monotonic()+8\nwhile time.monotonic()<end: time.sleep(.05)"
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root), poll=1,
+                             timeout=10, request=revoke)
+        launched = []
+        real_popen = runner.subprocess.Popen
+        def track(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            if kwargs.get('stdin') == runner.subprocess.PIPE:
+                launched.append(child)
+            return child
+        try:
+            with patch('runner.subprocess.Popen', side_effect=track):
+                with self.assertRaisesRegex(RuntimeError, '권한 철회'):
+                    work.execute(self.instruction)
+        finally:
+            for child in launched:
+                child.wait(timeout=12)
+        state = work.state[self.instruction['action_key']]
+        self.assertEqual(state['phase'], 'interrupted')
+        self.assertIsNone(work.child)
+        self.assertTrue(any(path.endswith('/runner_presence') and data['state'] == 'stopping' for path, data, _ in self.calls))
+
+    def test_cancel_requests_graceful_exit(self):
+        next_calls = 0
+        def cancelled(url, endpoint, data, token):
+            nonlocal next_calls
+            if endpoint.endswith('/runner_next'):
+                next_calls += 1
+                if next_calls > 1:
+                    import time
+                    time.sleep(.5)
+                    return {'run_id': 7, 'active': False, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        code = "import signal,sys,time; signal.signal(getattr(signal,'SIGBREAK',signal.SIGTERM), lambda *_: sys.exit(0)); sys.stdin.read(); end=time.monotonic()+8\nwhile time.monotonic()<end: time.sleep(.05)"
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root), poll=1, timeout=10, request=cancelled)
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'interrupted')
+        self.assertTrue(any(path.endswith('/runner_presence') and data['state'] == 'stopping' for path, data, _ in self.calls))
+
+    def test_unresponsive_child_is_not_retried_or_forced(self):
+        next_calls = 0
+        def cancelled(url, endpoint, data, token):
+            nonlocal next_calls
+            if endpoint.endswith('/runner_next'):
+                next_calls += 1
+                if next_calls > 1:
+                    return {'run_id': 7, 'active': False, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', 'import time; time.sleep(1)'], str(self.root),
+                             poll=1, timeout=10, retries=1, request=cancelled)
+        children = []
+        real_popen = runner.subprocess.Popen
+        def track(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            children.append(child)
+            return child
+        try:
+            with patch('runner.subprocess.Popen', side_effect=track), patch.object(work, 'interrupt', return_value=False):
+                with self.assertRaisesRegex(RuntimeError, '정상 종료를 확인하지 못했습니다'):
+                    work.execute(self.instruction)
+        finally:
+            for child in children:
+                child.wait(timeout=5)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'blocked')
+        with self.assertRaisesRegex(RuntimeError, '불명확'):
+            work.execute(self.instruction)
+
+    def test_claim_to_submit_keeps_child_running_and_checks_lease(self):
+        import time
+        next_calls = 0
+        def transitioning(url, endpoint, data, token):
+            nonlocal next_calls
+            if endpoint.endswith('/read'):
+                return {'runs':[{'id':7,'stage':'work'}], 'tasks':[{'id':11,'status':'claimed','expires':time.time()+60}]}
+            if endpoint.endswith('/runner_next'):
+                next_calls += 1
+                return {'run_id':7,'active':True,'runnable':True,'action_key':'claim' if next_calls == 1 else 'submit',
+                        'instruction':'작업', 'task_id':11}
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON,'-B','-c','import sys,time; sys.stdin.read(); time.sleep(.3)'],
+                             str(self.root), poll=1, timeout=10, request=transitioning)
+        first = {'run_id':7,'active':True,'runnable':True,'action_key':'claim','instruction':'작업','task_id':11}
+        work.execute(first)
+        self.assertEqual(work.state['claim']['phase'], 'done')
+        self.assertGreaterEqual(next_calls, 2)
+        self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'claimed','expires':time.time()-1}]},11,True), (True,True))
+        self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'pending'}]},11,True), (True,True))
+        self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'done'}]},11,True), (False,True))
+
+    def test_zero_exit_without_progress_reports_error_and_no_automatic_retry(self):
+        work = self.make('pass')
+        work.execute(self.instruction)
+        item = work.state[self.instruction['action_key']]
+        self.assertEqual((item['phase'], item['reason'], item['attempts']), ('failed', 'no_progress', 1))
+        work.idle_next()
+        self.assertEqual(self.calls[-1][1]['state'], 'error')
+        work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['attempts'], 1)
+
+    def test_transport_classification_never_retries_tls_or_permanent_dns(self):
+        import errno
+        import socket
+        import ssl
+        from urllib.error import URLError
+        self.assertIsInstance(bridge.transport_error(URLError(ConnectionRefusedError(errno.ECONNREFUSED, 'x'))), bridge.TemporaryTransportError)
+        self.assertIsInstance(bridge.transport_error(URLError(TimeoutError())), bridge.TemporaryTransportError)
+        self.assertIsInstance(bridge.transport_error(URLError(socket.gaierror(socket.EAI_AGAIN, 'temporary'))), bridge.TemporaryTransportError)
+        for error in (ssl.SSLCertVerificationError('bad cert'), socket.gaierror(socket.EAI_NONAME, 'unknown'), PermissionError('denied')):
+            result = bridge.transport_error(URLError(error))
+            self.assertIsInstance(result, RuntimeError)
+            self.assertNotIsInstance(result, bridge.TemporaryTransportError)
+
+    def test_idle_reconnect_only_transport_errors_and_is_bounded(self):
+        errors = iter([bridge.TemporaryTransportError('서버에 연결할 수 없습니다.'), bridge.TemporaryTransportError('서버에 연결할 수 없습니다.')])
+        def flaky(url, endpoint, data, token):
+            if endpoint.endswith('/runner_next'):
+                try:
+                    raise next(errors)
+                except StopIteration:
+                    pass
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', 'pass'], str(self.root), poll=1, timeout=10, request=flaky)
+        with patch('runner.time.sleep') as sleep:
+            self.assertEqual(work.idle_next()['action_key'], self.instruction['action_key'])
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+        def denied(*args):
+            raise RuntimeError('서버 요청 실패 (HTTP 401).')
+        work.request = denied
+        with patch('runner.time.sleep') as sleep, self.assertRaisesRegex(RuntimeError, '401'):
+            work.idle_next()
+        sleep.assert_not_called()
+        def offline(*args):
+            raise bridge.TemporaryTransportError('서버에 연결할 수 없습니다.')
+        work.request = offline
+        with patch('runner.time.sleep') as sleep, self.assertRaisesRegex(RuntimeError, '연결할 수 없습니다'):
+            work.idle_next()
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8, 16])
+
+    def test_completed_child_with_unverifiable_result_fails_closed(self):
+        target = self.root / 'finished'
+        def uncertain(url, endpoint, data, token):
+            if endpoint.endswith('/runner_next') and target.exists():
+                raise bridge.TemporaryTransportError('서버에 연결할 수 없습니다.')
+            return self.request(url, endpoint, data, token)
+        code = "import pathlib,sys; sys.stdin.read(); pathlib.Path(sys.argv[1]).touch()"
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code, str(target)], str(self.root),
+                             poll=1, timeout=10, retries=1, request=uncertain)
+        with self.assertRaisesRegex(RuntimeError, '확인하지 못했습니다'):
+            work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'uncertain')
+        with self.assertRaisesRegex(RuntimeError, '불명확'):
+            work.execute(self.instruction)
+
+    def test_profile_lock_is_exclusive(self):
+        with runner.profile_lock('seat1'):
+            with self.assertRaises(RuntimeError):
+                with runner.profile_lock('seat1'):
+                    pass
+
+
+class RunnerIntegrationTests(unittest.TestCase):
+    def test_isolated_server_token_heartbeat_and_dispatch(self):
+        from artifacts import Artifacts
+        from engine import Engine
+        from http.client import HTTPConnection
+        from server import Hub
+        import bridge
+        def browser(port, path, data, cookie=None):
+            conn = HTTPConnection('127.0.0.1', port, timeout=5)
+            try:
+                headers = {'Content-Type':'application/json', 'Origin':f'http://127.0.0.1:{port}'}
+                if cookie: headers['Cookie'] = cookie
+                conn.request('POST', path, json.dumps(data), headers)
+                response = conn.getresponse()
+                return response.status, response.getheader('Set-Cookie'), json.loads(response.read())
+            finally:
+                conn.close()
+        with tempfile.TemporaryDirectory(prefix='room-runner-integration-') as folder, patch.dict(os.environ, {'TEAM_ROOM_HOME': folder}):
+            root = Path(folder)
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1', 0))
+                port = sock.getsockname()[1]
+            db = root / 'test.sqlite3'
+            hub = Hub(db, f'http://127.0.0.1:{port}', port, Engine(db), Artifacts(db))
+            worker = threading.Thread(target=hub.serve_forever)
+            worker.start()
+            try:
+                invite = hub.auth.invite(1)
+                status, _, joined = browser(port, '/api/join', {'invite':invite,'name':'test'})
+                self.assertEqual(status, 201)
+                hub.auth.approve(joined['request_id'], joined['code'])
+                _, cookie, _ = browser(port, '/api/exchange', {k:joined[k] for k in ('request_id','secret')})
+                status, _, code = browser(port, '/api/bridge-code', {'role':'main','provider':'gemini'}, cookie.split(';',1)[0])
+                self.assertEqual(status, 201)
+                token = bridge.request(hub.origin, '/api/bridge-exchange', code)['token']
+                bridge.save_profile('test', hub.origin, token)
+                run_id = hub.engine.call(1,'main','gemini','start', {'request_id':'start-test','topic':'격리'})['run_id']
+                target = root / 'invoked.txt'
+                work = runner.Runner('test', run_id, [MOCK_PYTHON,'-B','-c',
+                    "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text(sys.stdin.read(),encoding='utf-8')", str(target)],
+                    str(root), poll=1, timeout=10)
+                work.presence('idle')
+                first = work.next()
+                self.assertTrue(first['runnable'])
+                work.execute(first)
+                self.assertEqual(work.state[first['action_key']]['phase'], 'failed')
+                self.assertEqual(work.state[first['action_key']]['reason'], 'no_progress')
+                self.assertIn('room_read', target.read_text(encoding='utf-8'))
+                read = work.call('read', {'run_id':run_id, 'after':0})
+                self.assertEqual([(r['seat'],r['role'],r['state']) for r in read['runners']], [(1,'main','running')])
+                self.assertEqual(read['activities'], [])
+                work.idle_next()
+                read = work.call('read', {'run_id':run_id, 'after':0})
+                self.assertEqual([(r['seat'],r['role'],r['state']) for r in read['runners']], [(1,'main','error')])
+                hub.auth.revoke(1, hub.engine.revoke)
+                with self.assertRaises(RuntimeError):
+                    work.next()
+            finally:
+                hub.shutdown(); hub.server_close(); worker.join(timeout=10)
+                self.assertFalse(worker.is_alive())
+
+
+if __name__ == '__main__':
+    unittest.main()

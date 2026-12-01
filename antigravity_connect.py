@@ -1,0 +1,97 @@
+"""Open a team member's Gemini Planner in Antigravity using their own browser and account."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+import bridge
+from agy_pairing import browser_pair
+from agy_runtime import configure_workspace, launch_agy, prepare_agy, prepare_python
+from runner import profile_lock
+
+
+ROOT = Path(__file__).resolve().parent
+
+
+def room_address(value=None):
+    if value is None:
+        address_file = ROOT / 'team-address.txt'
+        if address_file.is_file():
+            value = address_file.read_text(encoding='utf-8-sig').strip()
+        elif (ROOT / '.room-state' / 'room.sqlite3').is_file() and (ROOT / 'ip_share.py').is_file():
+            from ip_share import get_saved_origin
+            value, _ = get_saved_origin()
+        if value is None:
+            value = input('호스트에게 받은 팀 HTTPS 주소를 붙여넣으세요: ').strip()
+    return bridge.validate_url(value)
+
+
+def check_profile(origin, token):
+    result = bridge.request(origin, '/api/call/read', {'after': 0, 'limit': 1}, token)
+    if not isinstance(result.get('runs'), list):
+        raise ValueError('이 주소에서 협업방 실행 목록을 확인할 수 없습니다.')
+
+
+def connect(origin, profile, reconnect):
+    if not reconnect:
+        try:
+            previous = bridge.load_profile(profile)
+        except FileNotFoundError:
+            previous = None
+        if previous and previous['url'] == origin:
+            try:
+                check_profile(origin, previous['token'])
+                print('이 PC의 기존 Gemini Planner 연결을 확인했습니다.', flush=True)
+                return
+            except bridge.RoomHTTPError as error:
+                if error.status not in (401, 403):
+                    raise
+    print('브라우저에서 팀원 좌석으로 입장한 뒤 “Gemini Planner 연결 승인”을 누르세요.', flush=True)
+    seat, token = browser_pair(origin)
+    check_profile(origin, token)
+    bridge.save_profile(profile, origin, token)
+    print(f'Gemini {seat:02d} Planner가 협업방에 연결되었습니다.', flush=True)
+
+
+def start(origin, workspace=None, reconnect=False):
+    room_id = hashlib.sha256(origin.encode('utf-8')).hexdigest()[:16]
+    profile = 'agy-planner-' + room_id
+    folder = workspace if workspace is not None else Path.home() / 'Flowroom' / room_id
+    folder = folder.expanduser().resolve()
+    with profile_lock(profile):
+        print(f'협업방  {origin}\n작업 폴더  {folder}', flush=True)
+        if workspace is None:
+            folder.mkdir(parents=True, exist_ok=True)
+        elif not folder.is_dir():
+            raise ValueError('Antigravity에서 열 기존 프로젝트 폴더를 지정하세요.')
+        executable = prepare_agy()
+        python = prepare_python()
+        configure_workspace(folder, python, profile)
+        connect(origin, profile, reconnect)
+        print('Antigravity를 엽니다. 처음이면 본인의 Google 계정으로 로그인하세요. '
+              '/mcp에서 team_room을 확인할 수 있습니다.', flush=True)
+        return launch_agy(executable, folder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--room', help='팀 HTTPS 주소')
+    parser.add_argument('--workspace', type=Path, help='Antigravity로 열 작업 폴더')
+    parser.add_argument('--reconnect', action='store_true', help='저장된 연결 대신 브라우저에서 좌석을 다시 인증')
+    args = parser.parse_args()
+    if os.name != 'nt':
+        parser.error('이 더블클릭 실행기는 Windows용입니다.')
+    try:
+        return start(room_address(args.room), args.workspace, args.reconnect)
+    except (KeyboardInterrupt, EOFError):
+        print('연결을 취소했습니다.', file=sys.stderr)
+        return 1
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f'Antigravity 연결을 완료하지 못했습니다. {error}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
