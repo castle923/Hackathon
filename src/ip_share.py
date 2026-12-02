@@ -341,6 +341,9 @@ def share_ip(saved=False):
 def main(argv=None):
     saved = "--saved" in (sys.argv[1:] if argv is None else argv)
     print("Flowroom 공인 IP 공유 · Windows 호스트", flush=True)
+    # host_start stops children with Ctrl+Break; treat it like Ctrl+C so the tunnel child is shut down too.
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     if os.name != "nt":
         print("Windows 호스트에서 실행하세요.", file=sys.stderr)
         return 1

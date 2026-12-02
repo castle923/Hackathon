@@ -7,6 +7,7 @@ from contextlib import closing
 import unittest
 from pathlib import Path
 
+import engine
 from engine import Engine
 
 
@@ -226,6 +227,20 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.call(4, 'main', 'gemini', 'candidate', run_id=self.run, artifact='e'*64, evidence='검증')['round'], 2)
         with self.assertRaises(RuntimeError):
             self.call(4, 'main', 'gemini', 'decide', run_id=self.run, artifact='e'*64, refs=reviews, verdict='accepted', sentences=self.sentences)
+
+    def test_spec_starts_after_merge_window_with_fewer_than_four_requests(self):
+        base = time.time()
+        with patch('engine.time.time', return_value=base):
+            self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청 1')['run_id']
+            self.assertEqual(self.call(2, 'planner', 'gemini', 'start', topic='요청 2')['run_id'], self.run)
+            waiting = self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+            self.assertFalse(waiting['runnable'])
+            self.assertIn('모으는 중', waiting['instruction'])
+        # Two of four seats asked; once the window passes after the last request main writes the spec anyway.
+        with patch('engine.time.time', return_value=base + engine.MERGE_SECONDS + 1):
+            ready = self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+        self.assertTrue(ready['runnable'])
+        self.assertIn('명세로 병합', ready['instruction'])
 
     def test_direct_request_runs_without_other_seats_and_loops_on_main_review(self):
         one = ['확인했습니다.']

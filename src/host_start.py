@@ -156,7 +156,10 @@ def build_children(args):
     if not args.no_lan:
         from agy_runtime import prepare_python  # the LAN listener also serves MCP, so it needs the MCP SDK
         children.append(Child('lan', [str(prepare_python()), '-B', '-X', 'utf8', 'team_lan.py']))
-    if not args.no_share:
+    if args.share == 'ngrok' and not args.no_share:
+        # The ngrok token and pinned address are set up once with managed-share.cmd; afterwards no prompt is needed.
+        children.append(Child('share', python + ['managed_share.py']))
+    elif not args.no_share:
         # The terms are accepted by the host, once, in a visible window; afterwards the saved consent is reused.
         children.append(Child('share', python + ['ip_share.py', '--saved']) if share_consented()
                         else Child('share', python + ['ip_share.py'], console=True))
@@ -236,7 +239,9 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-lan', action='store_true', help='같은 Wi-Fi용 7410 수신을 열지 않음')
-    parser.add_argument('--no-share', action='store_true', help='공인 IP HTTPS 공유를 열지 않음')
+    parser.add_argument('--no-share', action='store_true', help='외부 공유를 열지 않음')
+    parser.add_argument('--share', default='ip', choices=('ip', 'ngrok'),
+                        help='외부 공유 방식: ip(공인 IP·공유기 포트포워딩) 또는 ngrok(managed-share.cmd로 한 번 설정한 고정 주소)')
     parser.add_argument('--no-main', action='store_true', help='Main Agent 러너를 시작하지 않음')
     parser.add_argument('--no-browser', action='store_true', help='관리자 화면을 자동으로 열지 않음')
     parser.add_argument('--main-client', default='claude', choices=('claude',), help='Main Agent CLI')
