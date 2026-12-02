@@ -340,6 +340,23 @@ class EngineTest(unittest.TestCase):
             self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=claimed, assignee=1, provider='claude')
         self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=claimed, lease=lease, artifact='a'*64, sentences=one)
 
+    def test_hidden_run_leaves_every_list_but_the_hosts_and_comes_back(self):
+        old = self.call(1, 'planner', 'gemini', 'start', topic='예전 실행', mode='direct')['run_id']
+        kept = self.call(2, 'planner', 'gemini', 'start', topic='남길 실행', mode='direct')['run_id']
+        self.engine.set_hidden(old, True)
+        self.assertEqual([r['id'] for r in self.call(0, 'main', 'claude', 'read')['runs']], [kept])
+        self.assertFalse(any(e['run_id'] == old for e in self.call(1, 'planner', 'gemini', 'read')['events']))
+        host = {r['id']: r['hidden'] for r in self.call(0, 'host', 'host', 'read')['runs']}
+        self.assertEqual(host, {old: 1, kept: 0})
+        # A request never merges into a hidden run that is still waiting for its spec.
+        self.engine.set_hidden(kept, True)
+        fresh = self.call(3, 'planner', 'gemini', 'start', topic='새 요청')
+        self.assertNotIn(fresh['run_id'], (old, kept))
+        self.engine.set_hidden(old, False)
+        self.assertIn(old, [r['id'] for r in self.call(0, 'main', 'claude', 'read')['runs']])
+        with self.assertRaises(ValueError):
+            self.engine.set_hidden(999, True)
+
     def test_revoking_main_agent_clears_its_activity(self):
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
         self.call(0, 'main', 'gemini', 'activity', run_id=self.run, state='working')

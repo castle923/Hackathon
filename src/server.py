@@ -378,7 +378,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self, path):
         auth = self.server.auth
-        if path in {"/api/admin-entry", "/api/team-origin", "/api/host-invite", "/api/host-revoke", "/api/host-main-code"}:
+        if path in {"/api/admin-entry", "/api/team-origin", "/api/host-invite", "/api/host-revoke", "/api/host-main-code", "/api/host-hide"}:
             if not self.local_request() or self.single_header("Origin") != self.server.local_origin:
                 raise AuthError("local_admin_only", 403)
             data = self.read_json()
@@ -409,6 +409,19 @@ class Handler(BaseHTTPRequestHandler):
                     raise AuthError("invalid_seat")
                 self.send_json(200, auth.revoke_main(self.server.engine.revoke) if seat == 0
                                else auth.revoke(seat, self.server.engine.revoke))
+            elif path == "/api/host-hide":
+                if self.single_header("Authorization") is not None:
+                    raise AuthError("local_admin_only", 403)
+                with auth.transaction() as conn:
+                    actor = self.browser_actor(conn)
+                    if not actor or actor["role"] != "host":
+                        raise AuthError("local_admin_only", 403)
+                if set(data) != {"run_id", "hidden"}:
+                    raise AuthError("invalid_run")
+                try:
+                    self.send_json(200, self.server.engine.set_hidden(data["run_id"], data["hidden"]))
+                except ValueError:
+                    raise AuthError("invalid_run") from None
             elif path == "/api/host-main-code":
                 if self.single_header("Authorization") is not None:
                     raise AuthError("local_admin_only", 403)

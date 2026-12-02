@@ -48,6 +48,8 @@ class Engine:
                 db.execute('ALTER TABLE runs ADD COLUMN workflow_version INTEGER NOT NULL DEFAULT 1')
             if 'action_key' not in {r['name'] for r in db.execute('PRAGMA table_info(questions)')}:
                 db.execute('ALTER TABLE questions ADD COLUMN action_key TEXT')
+            if 'hidden' not in {r['name'] for r in db.execute('PRAGMA table_info(runs)')}:
+                db.execute('ALTER TABLE runs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0')
 
     @staticmethod
     def _coordinator(db, row, seat, role, provider):
@@ -94,7 +96,7 @@ class Engine:
                     if action == 'runner_next':
                         result = self._runner_next(db, seat, role, provider, data)
                     else:
-                        result = self._read(db, data)
+                        result = self._read(db, data, include_hidden=role == 'host')
                     if action == 'next':
                         job = self._runner_next(db, seat, role, provider, data)
                         result.update({'instruction': job['instruction'], 'actor': job['actor'], 'next_action': job})
@@ -124,7 +126,16 @@ class Engine:
                 db.rollback()
                 raise
 
-    def _read(self, db, data):
+    def set_hidden(self, run_id, hidden):
+        """Host-only: hide a run from every list (agents stop following it) or show it again. Nothing is deleted."""
+        if type(run_id) is not int or run_id < 1 or type(hidden) is not bool:
+            raise ValueError('run_id와 hidden(true/false)이 필요합니다.')
+        with closing(self.connect()) as db:
+            if not db.execute('UPDATE runs SET hidden=? WHERE id=?', (int(hidden), run_id)).rowcount:
+                raise ValueError('실행을 찾을 수 없습니다.')
+        return {'run_id': run_id, 'hidden': hidden}
+
+    def _read(self, db, data, include_hidden=False):
         after = data.get('after', 0)
         limit = data.get('limit', 30)
         run_id = data.get('run_id')
@@ -132,11 +143,15 @@ class Engine:
             raise ValueError('조회 커서 또는 run_id가 잘못되었습니다.')
         where = ' WHERE id=?' if run_id is not None else ''
         params = (run_id,) if run_id is not None else ()
-        runs = [dict(r) for r in db.execute('SELECT id,topic,stage,deadline,round,candidate,base_artifact,workflow_version FROM runs' + where, params)]
+        # Hidden runs are left out for agents and members; only the host sees them (flagged) to show them again.
+        shown = '' if include_hidden else (' AND' if where else ' WHERE') + ' hidden=0'
+        runs = [dict(r) for r in db.execute('SELECT id,topic,stage,deadline,round,candidate,base_artifact,workflow_version,hidden FROM runs' + where + shown, params)]
         for r in runs:
             if r['stage'] not in ('accepted', 'blocked', 'cancelled') and r['deadline'] is not None and r['deadline'] <= time.time():
                 r['stage'] = 'expired'
-        events = [dict(r) for r in db.execute('SELECT * FROM events WHERE id>?' + (' AND run_id=?' if run_id is not None else '') + ' ORDER BY id LIMIT ?', (after,) + params + (limit,))]
+        events = [dict(r) for r in db.execute('SELECT * FROM events WHERE id>?' + (' AND run_id=?' if run_id is not None else '')
+                                               + ('' if include_hidden else ' AND run_id NOT IN (SELECT id FROM runs WHERE hidden=1)')
+                                               + ' ORDER BY id LIMIT ?', (after,) + params + (limit,))]
         for e in events:
             e['body'] = json.loads(e['body'])
         tasks = [dict(r) for r in db.execute('SELECT id,run_id,parent_id,title,paths,assignee,provider,status,expires,artifact FROM tasks' + (' WHERE run_id=?' if run_id is not None else ''), params)]
@@ -340,7 +355,7 @@ class Engine:
                 version, stage = 3, 'spec'
                 # Planners usually send the same topic; requests that arrive before main writes the spec are merged.
                 # mode='direct' always opens a separate run.
-                waiting = db.execute("SELECT id FROM runs WHERE workflow_version=3 AND stage='spec' AND (deadline IS NULL OR deadline>?) ORDER BY id DESC LIMIT 1", (time.time(),)).fetchone() if mode is None else None
+                waiting = db.execute("SELECT id FROM runs WHERE workflow_version=3 AND stage='spec' AND hidden=0 AND (deadline IS NULL OR deadline>?) ORDER BY id DESC LIMIT 1", (time.time(),)).fetchone() if mode is None else None
                 if waiting:
                     event = self._event(db, waiting['id'], seat, role, provider, 'input', {'topic': topic.strip()})
                     return {'run_id': waiting['id'], 'event_id': event, 'merged': True}

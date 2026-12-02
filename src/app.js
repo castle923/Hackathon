@@ -25,6 +25,7 @@ const errors = {
   invalid_team_origin: "팀원이 사용할 HTTPS 주소를 입력하세요. 주소에는 경로나 쿼리를 넣지 마세요.",
   admin_code_unavailable: "관리자 입장 코드가 만료되었거나 이미 사용되었습니다. 호스트에서 새 코드를 발급하세요.",
   local_admin_only: "호스트에서 주소의 호스트 이름이 127.0.0.1인 페이지를 열어 주세요.",
+  invalid_run: "실행을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 고르세요.",
   authentication_required: "이 브라우저의 연결을 다시 확인하세요.",
   internal_error: "서버에서 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
 };
@@ -706,6 +707,43 @@ hostRevokeSubmit.addEventListener("click", async () => {
   }
 });
 
+const hostHideRun = byId("host-hide-run");
+const hostHideSubmit = byId("host-hide-submit");
+function renderHideOptions() {
+  const keep = hostHideRun.value;
+  const options = [...state.runs].reverse().map((run) => {
+    const topic = String(run.topic ?? "").split("\n")[0];
+    const option = element("option", `#${run.id} · ${topic.length > 28 ? topic.slice(0, 28) + "…" : topic}${run.hidden ? " · 숨김" : ""}`);
+    option.value = run.id;
+    return option;
+  });
+  hostHideRun.replaceChildren(...options);
+  if ([...hostHideRun.options].some((option) => option.value === keep)) hostHideRun.value = keep;
+  syncHideButton();
+}
+function syncHideButton() {
+  const run = state.runs.find((item) => item.id === Number(hostHideRun.value));
+  hostHideSubmit.textContent = run?.hidden ? "다시 표시" : "숨기기";
+  hostHideSubmit.disabled = !run;
+}
+hostHideRun.addEventListener("change", syncHideButton);
+hostHideSubmit.addEventListener("click", async () => {
+  const run = state.runs.find((item) => item.id === Number(hostHideRun.value));
+  if (teamOriginPanel.hidden || !run || hostHideSubmit.disabled) return;
+  hostHideSubmit.disabled = true;
+  status("host-hide-status", run.hidden ? "다시 표시하는 중입니다." : "숨기는 중입니다.", "waiting");
+  try {
+    await api("host-hide", { run_id: run.id, hidden: !run.hidden });
+    status("host-hide-status", run.hidden ? `실행 #${run.id}을 다시 표시했습니다.` : `실행 #${run.id}을 숨겼습니다.`);
+    void refresh();
+  } catch (error) {
+    status("host-hide-status", error.message, "error");
+    if ([401, 403].includes(error.status)) void refresh();
+  } finally {
+    syncHideButton();
+  }
+});
+
 function showRoom(session) {
   resetMapPreview();
   setRoomView("map");
@@ -1183,7 +1221,9 @@ async function refresh() {
     state.cursor = result.next_cursor;
     state.catchingUp = result.events.length === 50;
     const priorRun = state.run;
-    state.run ??= state.runs.at(-1)?.id ?? null;
+    if (state.runs.find((run) => run.id === state.run)?.hidden) state.run = null;
+    state.run ??= state.runs.filter((run) => !run.hidden).at(-1)?.id ?? null;
+    renderHideOptions();
     if (state.run !== priorRun) resetMapPreview();
     state.loaded = true;
     mapConnected = true;
@@ -1426,10 +1466,11 @@ function renderRoom() {
     }
     return seats;
   });
-  renderChanged("runs", [state.runs, state.loaded], () => {
-    if (!state.runs.length) return element("p", state.loaded ? "등록된 실행이 없습니다." : "불러오는 중", "muted");
+  const visibleRuns = state.runs.filter((run) => !run.hidden);
+  renderChanged("runs", [visibleRuns, state.loaded], () => {
+    if (!visibleRuns.length) return element("p", state.loaded ? "등록된 실행이 없습니다." : "불러오는 중", "muted");
     const list = document.createDocumentFragment();
-    for (const run of [...state.runs].reverse()) {
+    for (const run of [...visibleRuns].reverse()) {
       const button = element("button", undefined, "run-button");
       button.type = "button";
       button.dataset.run = run.id;
