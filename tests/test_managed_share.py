@@ -76,6 +76,17 @@ class ManagedShareTests(unittest.TestCase):
         self.assertEqual(events.get_nowait(), ORIGIN)
         self.assertIsNone(events.get_nowait())
 
+    def test_random_ip_address_is_not_a_fixed_domain(self):
+        self.assertTrue(share.EPHEMERAL.fullmatch("https://a955-210-183-38-213.ngrok-free.app"))
+        self.assertIsNone(share.EPHEMERAL.fullmatch(ORIGIN))
+
+    def test_launcher_mode_replaces_saved_address_without_asking(self):
+        with TemporaryDirectory() as folder,              patch.object(share, 'DB_PATH', Path(folder) / 'room.sqlite3'),              patch.object(share, 'ngrok_executable', return_value='ngrok.exe'),              patch.object(share, 'get_saved_origin', return_value=('https://203.0.113.5', None)),              patch.object(share, 'check_room_listener', return_value=False),              patch('builtins.input', side_effect=AssertionError('asked')), redirect_stdout(StringIO()):
+            with self.assertRaisesRegex(ValueError, '로컬 서버'):
+                share.share_managed(replace=True)
+            with self.assertRaisesRegex(AssertionError, 'asked'):
+                share.share_managed()
+
     def test_auth_error_classification_drops_raw_error_and_credential(self):
         events = SimpleQueue()
         share.read_agent_events(BytesIO(b'{"err":"fixture token: fake-secret ERR_NGROK_4018"}\n'), events, UPSTREAM)

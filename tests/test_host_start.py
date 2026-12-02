@@ -39,7 +39,7 @@ class HostStartTest(unittest.TestCase):
 
     def test_ngrok_share_runs_the_managed_share_without_a_window(self):
         share = host_start.build_children(Namespace(no_lan=True, share='ngrok', no_share=False, no_main=True))[-1]
-        self.assertEqual((share.name, share.console, share.argv[-1]), ('share', False, 'managed_share.py'))
+        self.assertEqual((share.name, share.console, share.argv[-2:]), ('share', False, ['managed_share.py', '--replace']))
         self.assertEqual(len(host_start.build_children(Namespace(no_lan=True, share='ngrok', no_share=True, no_main=True))), 1)
 
     def test_main_runner_follows_every_run_with_room_and_sub_agent_tools(self):

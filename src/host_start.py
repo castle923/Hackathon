@@ -192,7 +192,7 @@ def build_children(args):
         children.append(Child('lan', [str(prepare_python()), '-B', '-X', 'utf8', 'team_lan.py']))
     if args.share == 'ngrok' and not args.no_share:
         # The ngrok token and pinned address are set up once with managed-share.cmd; afterwards no prompt is needed.
-        children.append(Child('share', python + ['managed_share.py']))
+        children.append(Child('share', python + ['managed_share.py', '--replace']))
     elif not args.no_share:
         # The terms are accepted by the host, once, in a visible window; afterwards the saved consent is reused.
         children.append(Child('share', python + ['ip_share.py', '--saved']) if share_consented()
