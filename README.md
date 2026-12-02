@@ -58,7 +58,8 @@
 | `share` | 다른 네트워크 팀원용 외부 주소. `--share ngrok`이면 ngrok 고정 주소(`managed_share.py`), `--share ip`이면 공인 IP HTTPS(`ip_share.py`, 공유기 포트포워딩 필요) |
 | `main` | Main Agent 러너. 차례마다 `%USERPROFILE%\Flowroom\main`에서 `claude -p --model claude-fable-5-2`를 실행합니다. |
 
-- **처음 한 번 ngrok 설정**: 호스트 폴더의 `managed-share.cmd`를 실행해 ngrok 무료 계정의 Authtoken을 저장하고, 다른 주소가 저장돼 있으면 `REPLACE`로 교체합니다. 그 뒤로는 아이콘이 같은 주소로 엽니다. 주소는 `src\.room-state\managed-share.origin`에 있습니다.
+- **처음 한 번 ngrok 설정**: 호스트 폴더의 `managed-share.cmd`를 실행해 ngrok 무료 계정의 Authtoken을 저장합니다. 그 뒤로는 아이콘이 묻지 않고 ngrok 공유를 엽니다. 현재 주소는 `src\.room-state\logs\share.log`의 "고정 HTTPS 팀 주소" 줄과 관리자 화면에서 확인합니다.
+- **주소 고정**: ngrok 대시보드 **Domains**에서 무료 개발 도메인을 받아 두지 않으면 호스트를 다시 켤 때마다 주소가 바뀝니다(`xxxx-<공인IP>.ngrok-free.app` 형식). 도메인을 받았다면 그 주소를 `src\.room-state\managed-share.origin`에 한 줄로 적어 두면 항상 같은 주소로 열립니다.
 - **Main 연결**은 자동입니다. `main` 프로필이 없거나 무효이면 호스트 DB에서 일회용 Main 코드를 발급해 바로 페어링하고, 지시문 `CLAUDE.md`, 하위 에이전트 정의 `.claude\agents\`, 작업 폴더 `workspace\`를 준비합니다. Claude Code는 이 PC에서 한 번 로그인해 두어야 합니다. Main은 승인 질문 없이 실행됩니다(`bypassPermissions`).
 - **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.5로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
 - 집에 두고 가는 PC는 절전 해제, Windows 업데이트 자동 재시작 연기, 원격 확인 수단(Parsec 등)을 미리 준비합니다.
@@ -127,7 +128,7 @@ py -3 -B -m unittest discover -s tests -t .
 - 좌석 1~4는 모두 Builder입니다. Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.5, 하위 에이전트 병렬) 또는 Codex가 합니다.
 - Main은 Fable 5.2로 설계·판정하고 하위 에이전트 `opus-worker`(Opus 5.5)·`sonnet-coder`(Sonnet 5.5)로 기준 구현·시험·비교를 합니다. Tester·Reviewer 좌석 없이 Main이 직접 판정합니다(연결된 Tester·Reviewer가 있으면 그 보고도 판정에 반영됩니다).
 - Builder 한 차례당 MCP 20회 한도, 차례당 15분(Main 20분) 제한과 1회 재시도, 17:00 제출 동결, 사용량 한도 시 Sonnet 전환과 선택형 알림을 넣었습니다.
-- 호스트는 바탕화면 **호스트 시작**(ngrok 공유) 하나로 방 서버·LAN·외부 공유·Main 러너를 시작합니다.
+- 호스트는 바탕화면 **호스트 시작**(ngrok 공유) 하나로 방 서버·LAN·외부 공유·Main 러너를 시작합니다. 아이콘 실행 → ngrok 주소 발급 → 외부 3개국 노드 HTTP 200을 확인했습니다(2026-12-03).
 
 **검증**
 - 회귀 시험: 전체 통과, 실패 2건(`test_real_cmd_*`)은 이 호스트에서 한글 이름 `.cmd`를 직접 실행하는 환경 문제이며 기능과 무관합니다.
@@ -136,6 +137,6 @@ py -3 -B -m unittest discover -s tests -t .
 
 **아직 확인하지 않은 것**
 - 새 구조(전원 Builder, Main 하위 에이전트 비교)로 실제 방에서 주제 1건을 끝까지 진행하는 종단 시험.
-- 바탕화면 아이콘으로 호스트를 켰을 때 ngrok 공유가 자동으로 붙는 것.
+- ngrok 대시보드에서 무료 개발 도메인을 받아 주소를 고정하는 것(지금은 재시작마다 주소가 바뀜).
 - Builder 하위 에이전트가 Codex일 때 하위 에이전트 병렬 실행(Codex에는 Claude Code의 Agent 도구가 없어 단일 에이전트로 작업합니다)과 웹 검색.
 - 팀원 4명 외부 접속 시 ngrok 무료 한도(월 20,000건) 소진 속도. Tailscale 전환은 팀 논의 후 결정합니다.
