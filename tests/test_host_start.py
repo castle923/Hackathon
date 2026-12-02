@@ -29,7 +29,7 @@ class HostStartTest(unittest.TestCase):
             self.assertEqual(ip_share.saved_settings(), ('8.8.8.8', 443, 443))
 
     def test_share_opens_a_visible_window_until_the_host_consents_once(self):
-        args = Namespace(no_lan=True, no_share=False, no_main=True, main_client='claude')
+        args = Namespace(no_lan=True, share='ip', no_share=False, no_main=True, main_client='claude')
         with patch.object(host_start, 'SHARE_SETTINGS', self.settings):
             share = host_start.build_children(args)[-1]
             self.assertEqual((share.name, share.console, share.argv[-1]), ('share', True, 'ip_share.py'))
@@ -37,8 +37,13 @@ class HostStartTest(unittest.TestCase):
             share = host_start.build_children(args)[-1]
             self.assertEqual((share.console, share.argv[-1]), (False, '--saved'))
 
+    def test_ngrok_share_runs_the_managed_share_without_a_window(self):
+        share = host_start.build_children(Namespace(no_lan=True, share='ngrok', no_share=False, no_main=True))[-1]
+        self.assertEqual((share.name, share.console, share.argv[-1]), ('share', False, 'managed_share.py'))
+        self.assertEqual(len(host_start.build_children(Namespace(no_lan=True, share='ngrok', no_share=True, no_main=True))), 1)
+
     def test_main_runner_follows_every_run_with_only_room_tools(self):
-        args = Namespace(no_lan=True, no_share=True, no_main=False, main_client='claude')
+        args = Namespace(no_lan=True, share='ip', no_share=True, no_main=False, main_client='claude')
         with patch.object(host_start, 'MAIN_DIR', Path(self.tmp.name)), patch('shutil.which', return_value='claude'):
             (Path(self.tmp.name) / '.mcp.json').write_text('{}', encoding='utf-8')
             main = host_start.build_children(args)[-1]

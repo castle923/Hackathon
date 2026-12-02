@@ -267,6 +267,9 @@ def share_managed():
 
 def main():
     print("Flowroom 고정 HTTPS 공유 · Windows 호스트", flush=True)
+    # host_start stops children with Ctrl+Break; treat it like Ctrl+C so the tunnel child is shut down too.
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     if os.name != "nt" or not ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_ulong * 1)(), 1):
         print("Windows 터미널 또는 managed-share.cmd에서 실행하세요.", file=sys.stderr)
         return 1
