@@ -440,7 +440,7 @@ class HubTest(unittest.TestCase):
         headers = self.local_headers(**cookie)
         with closing(sqlite3.connect(self.hub.auth.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM seats").fetchone()[0], 0)
-        status, _, started = self.request("POST", "/api/call/start", {"request_id": "operator-start", "topic": "운영자 격리 시험"}, headers)
+        status, _, started = self.request("POST", "/api/call/start", {"request_id": "operator-start", "topic": "운영자 격리 시험", "mode": "proposal"}, headers)
         self.assertEqual(status, 200)
         run = started["run_id"]
         status, _, read = self.request("POST", "/api/call/read", {"run_id": run}, headers)
@@ -483,7 +483,7 @@ class HubTest(unittest.TestCase):
         host = self.local_headers(**self.admin_cookie(self.admin_code()))
         member = self.pair(2, '계획자')
         token, _ = self.bridge(member, 'planner', 'gemini')
-        run = self.request("POST", "/api/call/start", {"topic":"CSV", "request_id":"q-start"}, member)[2]["run_id"]
+        run = self.request("POST", "/api/call/start", {"topic":"CSV", "request_id":"q-start", "mode":"proposal"}, member)[2]["run_id"]
         ask = {"run_id": run, "text": "어떤 열을 집계할까요?", "request_id":"q-ask"}
         self.assertEqual(self.request("POST", "/api/call/ask", ask, member)[0], 403)
         status, _, question = self.request("POST", "/api/call/ask", ask, token, browser=False)

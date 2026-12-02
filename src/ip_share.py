@@ -155,6 +155,18 @@ def write_file(path, content):
             temporary.unlink(missing_ok=True)
 
 
+def saved_settings():
+    """Settings and terms consent the host accepted earlier in a visible share window."""
+    try:
+        saved = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        ip, port, local = public_ipv4(saved["ip"]), https_port(saved["public_port"]), https_port(saved["local_port"], local=True)
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ValueError("저장된 공유 설정이 없습니다. ip_share.py를 직접 실행해 설정하고 PUBLIC으로 동의하세요.") from None
+    if saved.get("accepted_terms") != TERMS:
+        raise ValueError("저장된 약관 동의가 없습니다. ip_share.py를 직접 실행해 PUBLIC으로 동의하세요.")
+    return ip, port, local
+
+
 def prompt_settings():
     previous = {}
     if SETTINGS.is_file():
@@ -279,9 +291,9 @@ def wait_while_shared(child):
                 raise ValueError("이 작업실의 로컬 서버가 종료되어 HTTPS 공유를 중지합니다.") from None
 
 
-def share_ip():
+def share_ip(saved=False):
     caddy = caddy_executable()
-    ip, port, local_port = prompt_settings()
+    ip, port, local_port = saved_settings() if saved else prompt_settings()
     origin = public_origin(ip, port)
     expected = get_saved_origin()
     print(f"개통을 시험할 주소 {origin}\n라우터 및 방화벽 설정은 호스트가 직접 적용합니다.")
@@ -292,7 +304,11 @@ def share_ip():
     if replace:
         print("다른 팀 URL이 저장되어 있습니다. 공개 HTTPS가 확인되면 기존 주소가 위 주소로 바뀝니다.")
     confirm = "REPLACE" if replace else "PUBLIC"
-    if input(f"약관에 동의하고 시작하려면 {confirm}를 입력하세요. ").strip() != confirm:
+    if saved:
+        if replace:
+            raise ValueError("저장된 팀 주소와 공유 주소가 다릅니다. ip_share.py를 직접 실행해 REPLACE로 확인하세요.")
+        print("저장된 약관 동의로 공유를 다시 엽니다.", flush=True)
+    elif input(f"약관에 동의하고 시작하려면 {confirm}를 입력하세요. ").strip() != confirm:
         return
 
     if get_saved_origin() != expected:
@@ -306,7 +322,7 @@ def share_ip():
         open_room(DB_PATH, PORT)
         if not check_room_listener():
             raise ValueError("이 작업실의 로컬 서버가 시작되지 않았습니다. 먼저 작업실을 열어 주세요.")
-    write_file(SETTINGS, json.dumps({"ip": ip, "public_port": port, "local_port": local_port}, indent=2) + "\n")
+    write_file(SETTINGS, json.dumps({"ip": ip, "public_port": port, "local_port": local_port, "accepted_terms": TERMS}, indent=2) + "\n")
     child = subprocess.Popen([caddy, "run", *args], cwd=ROOT, stdin=subprocess.DEVNULL,
                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     try:
@@ -322,14 +338,15 @@ def share_ip():
         stop_caddy(child)
 
 
-def main():
+def main(argv=None):
+    saved = "--saved" in (sys.argv[1:] if argv is None else argv)
     print("Flowroom 공인 IP 공유 · Windows 호스트", flush=True)
     if os.name != "nt":
         print("Windows 호스트에서 실행하세요.", file=sys.stderr)
         return 1
     try:
         with share_lock():
-            share_ip()
+            share_ip(saved)
     except (KeyboardInterrupt, EOFError):
         print("IP 공유를 종료했습니다.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:

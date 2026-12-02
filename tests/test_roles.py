@@ -35,7 +35,7 @@ class RolesTest(unittest.TestCase):
         return self.engine.call(seat, role, agent_provider, action, data, guard=guard)
 
     def prepare(self, starter='planner', collision=False):
-        self.run = self.call(1, starter, 'gemini', 'start', topic='역할 시험')['run_id']
+        self.run = self.call(1, starter, 'gemini', 'start', topic='역할 시험', mode='proposal')['run_id']
         votes = []
         for seat in range(1, 5):
             votes.append(self.call(seat, 'planner', 'gemini', 'post', run_id=self.run, kind='proposal', refs=[], sentences=self.sentences)['event_id'])
@@ -94,7 +94,7 @@ class RolesTest(unittest.TestCase):
         self.assertEqual(self.call(1, 'main', 'gemini', 'read', run_id=self.run)['runs'][0]['candidate'], self.candidate)
 
     def test_reserved_document_path_and_legacy_roles(self):
-        legacy = self.call(1, 'main', 'gemini', 'start', topic='기존 실행')['run_id']
+        legacy = self.call(1, 'main', 'gemini', 'start', topic='기존 실행', mode='proposal')['run_id']
         self.assertEqual(self.call(1, 'main', 'gemini', 'read', run_id=legacy)['runs'][0]['workflow_version'], 1)
         with self.assertRaises(PermissionError):
             self.call(1, 'planner', 'gemini', 'post', run_id=legacy, kind='proposal', refs=[], sentences=self.sentences)
@@ -164,7 +164,7 @@ class RolesTest(unittest.TestCase):
         self.assertEqual(self.call(4, 'planner', 'gemini', 'runner_next', run_id=self.run)['action_key'], after['action_key'])
 
     def test_question_from_previous_stage_is_stale(self):
-        run = self.call(1, 'planner', 'gemini', 'start', topic='단계 전환')['run_id']
+        run = self.call(1, 'planner', 'gemini', 'start', topic='단계 전환', mode='proposal')['run_id']
         question = self.call(1, 'planner', 'gemini', 'ask', run_id=run, text='제안 단계 질문입니다.')
         for seat in range(1, 5):
             role = 'main' if seat == 1 else 'planner'
@@ -248,8 +248,8 @@ class RolesTest(unittest.TestCase):
                 self.assertFalse(worker.is_alive())
 
     def test_question_pause_answer_and_actor_isolation(self):
-        run = self.call(1, 'planner', 'gemini', 'start', topic='질문 시험')['run_id']
-        other = self.call(2, 'planner', 'gemini', 'start', topic='다른 실행')['run_id']
+        run = self.call(1, 'planner', 'gemini', 'start', topic='질문 시험', mode='proposal')['run_id']
+        other = self.call(2, 'planner', 'gemini', 'start', topic='다른 실행', mode='proposal')['run_id']
         initial = self.call(1, 'planner', 'gemini', 'runner_next', run_id=run)
         with self.assertRaises(ValueError):
             self.engine.call(1, 'planner', 'gemini', 'ask', {'run_id':run, 'request_id':'forged-seat', 'text':'다른 자리 위장', 'seat':4})
@@ -280,7 +280,7 @@ class RolesTest(unittest.TestCase):
             self.call(1, 'planner', 'gemini', 'ask', run_id=run, text='다시 질문')
 
     def test_expired_question_cannot_be_answered(self):
-        run = self.call(1, 'planner', 'gemini', 'start', topic='만료 시험')['run_id']
+        run = self.call(1, 'planner', 'gemini', 'start', topic='만료 시험', mode='proposal')['run_id']
         question = self.call(1, 'planner', 'gemini', 'ask', run_id=run, text='운영자 답변이 필요합니다.')
         with closing(self.engine.connect()) as db:
             db.execute('UPDATE runs SET deadline=0 WHERE id=?', (run,))

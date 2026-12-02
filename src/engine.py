@@ -9,6 +9,7 @@ from artifacts import Artifacts, safe_path, encode_files
 
 ACTIVITY_TTL = 90
 DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run before it must decide.
+MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
 
 
 class Engine:
@@ -47,6 +48,8 @@ class Engine:
                 db.execute('ALTER TABLE runs ADD COLUMN workflow_version INTEGER NOT NULL DEFAULT 1')
             if 'action_key' not in {r['name'] for r in db.execute('PRAGMA table_info(questions)')}:
                 db.execute('ALTER TABLE questions ADD COLUMN action_key TEXT')
+            if 'hidden' not in {r['name'] for r in db.execute('PRAGMA table_info(runs)')}:
+                db.execute('ALTER TABLE runs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0')
 
     @staticmethod
     def _coordinator(db, row, seat, role, provider):
@@ -93,7 +96,7 @@ class Engine:
                     if action == 'runner_next':
                         result = self._runner_next(db, seat, role, provider, data)
                     else:
-                        result = self._read(db, data)
+                        result = self._read(db, data, include_hidden=role == 'host')
                     if action == 'next':
                         job = self._runner_next(db, seat, role, provider, data)
                         result.update({'instruction': job['instruction'], 'actor': job['actor'], 'next_action': job})
@@ -123,7 +126,16 @@ class Engine:
                 db.rollback()
                 raise
 
-    def _read(self, db, data):
+    def set_hidden(self, run_id, hidden):
+        """Host-only: hide a run from every list (agents stop following it) or show it again. Nothing is deleted."""
+        if type(run_id) is not int or run_id < 1 or type(hidden) is not bool:
+            raise ValueError('run_id와 hidden(true/false)이 필요합니다.')
+        with closing(self.connect()) as db:
+            if not db.execute('UPDATE runs SET hidden=? WHERE id=?', (int(hidden), run_id)).rowcount:
+                raise ValueError('실행을 찾을 수 없습니다.')
+        return {'run_id': run_id, 'hidden': hidden}
+
+    def _read(self, db, data, include_hidden=False):
         after = data.get('after', 0)
         limit = data.get('limit', 30)
         run_id = data.get('run_id')
@@ -131,11 +143,15 @@ class Engine:
             raise ValueError('조회 커서 또는 run_id가 잘못되었습니다.')
         where = ' WHERE id=?' if run_id is not None else ''
         params = (run_id,) if run_id is not None else ()
-        runs = [dict(r) for r in db.execute('SELECT id,topic,stage,deadline,round,candidate,base_artifact,workflow_version FROM runs' + where, params)]
+        # Hidden runs are left out for agents and members; only the host sees them (flagged) to show them again.
+        shown = '' if include_hidden else (' AND' if where else ' WHERE') + ' hidden=0'
+        runs = [dict(r) for r in db.execute('SELECT id,topic,stage,deadline,round,candidate,base_artifact,workflow_version,hidden FROM runs' + where + shown, params)]
         for r in runs:
             if r['stage'] not in ('accepted', 'blocked', 'cancelled') and r['deadline'] is not None and r['deadline'] <= time.time():
                 r['stage'] = 'expired'
-        events = [dict(r) for r in db.execute('SELECT * FROM events WHERE id>?' + (' AND run_id=?' if run_id is not None else '') + ' ORDER BY id LIMIT ?', (after,) + params + (limit,))]
+        events = [dict(r) for r in db.execute('SELECT * FROM events WHERE id>?' + (' AND run_id=?' if run_id is not None else '')
+                                               + ('' if include_hidden else ' AND run_id NOT IN (SELECT id FROM runs WHERE hidden=1)')
+                                               + ' ORDER BY id LIMIT ?', (after,) + params + (limit,))]
         for e in events:
             e['body'] = json.loads(e['body'])
         tasks = [dict(r) for r in db.execute('SELECT id,run_id,parent_id,title,paths,assignee,provider,status,expires,artifact FROM tasks' + (' WHERE run_id=?' if run_id is not None else ''), params)]
@@ -168,8 +184,18 @@ class Engine:
         coordinator = self._coordinator(db, row, seat, role, provider)
         allowed_planner = role == 'main' or (role == 'planner' and row['workflow_version'] in (2, 3))
         direct = row['workflow_version'] == 3
+        if seat == 0 and role == 'main' and not direct:
+            active = False  # the central Main Agent only leads direct runs; older runs keep their own seats.
+            instruction = '중앙 Main Agent는 직접 요청 실행만 처리합니다.'
         if active and direct and stage == 'spec' and coordinator:
-            action, instruction = 'spec', '요청을 읽고 목표·범위·파일·완료 기준을 spec으로 작성하세요.'
+            inputs = list(db.execute("SELECT seat,created_at FROM events WHERE run_id=? AND kind IN ('start','input')", (run,)))
+            last = max((e['created_at'] or 0) for e in inputs) if inputs else 0
+            if len({e['seat'] for e in inputs}) >= 4 or now - last >= MERGE_SECONDS:
+                action, discriminator = 'spec', str(len(inputs))
+                instruction = ('references의 start·input 요청을 모두 읽고 하나의 명세로 병합하세요. 목표·범위·파일·완료 기준과 '
+                               'Builder·Tester·Reviewer 각각에게 전달할 내용을 구분해 spec으로 작성하세요.')
+            else:
+                instruction = f'다른 Planner의 요청을 모으는 중입니다. 마지막 요청 후 {MERGE_SECONDS}초가 지나거나 네 좌석이 모두 요청하면 명세를 작성합니다.'
         elif active and direct and stage == 'work' and coordinator:
             tasks = list(db.execute('SELECT id,status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
             orphaned = self._orphaned_tasks(db, run)
@@ -183,13 +209,27 @@ class Engine:
                 action, instruction = 'candidate', 'room_candidate_build → room_verify → room_candidate 순서로 결과를 취합해 검토를 여세요.'
                 discriminator = hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
         elif active and direct and stage == 'review':
-            current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind='review'", (run,)) if json.loads(e['body']).get('round') == row['round']]
-            if role == 'reviewer' and not db.execute('SELECT 1 FROM tasks WHERE run_id=? AND assignee=?', (run, seat)).fetchone():
-                if len(current) < 2 and not any(e['seat'] == seat and e['provider'] == provider for e in current):
-                    action, instruction = 'review', '현재 후보를 확인하고 review(approve 또는 block)를 작성하세요.'
-            elif coordinator and current:
-                action, instruction = 'decide', '목표 대비 결과물을 다시 검토하세요. 충분하면 decide(accepted), 미흡하면 revise로 재작업을 지시하세요.'
+            current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind IN ('review','test_report')", (run,)) if json.loads(e['body']).get('round') == row['round']]
+            reviews = [e for e in current if e['kind'] == 'review']
+            reports = [e for e in current if e['kind'] == 'test_report']
+            independent = not db.execute('SELECT 1 FROM tasks WHERE run_id=? AND assignee=?', (run, seat)).fetchone()
+            if role == 'tester' and independent:
+                if len(reports) < 2 and not any(e['seat'] == seat and e['provider'] == provider for e in reports):
+                    action, instruction = 'test_report', ('room_artifact_get으로 현재 후보를 받아 명세의 완료 기준대로 시험하고, '
+                                                          'passed(true/false)와 결과 문장을 test_report로 제출하세요.')
+            elif role == 'reviewer' and independent:
+                if not reports:
+                    instruction = 'Tester의 시험 보고를 기다리세요.'
+                elif len(reviews) < 2 and not any(e['seat'] == seat and e['provider'] == provider for e in reviews):
+                    action, instruction = 'review', ('Builder 제출, Tester 시험 보고, 현재 후보를 취합해 명세와 다른 점을 정리하고 '
+                                                     'review(approve 또는 block)로 main에게 보고하세요. refs에 test_report ID를 넣으세요.')
+                    discriminator = str(max(e['id'] for e in reports))
+            elif coordinator and reviews:
+                action, instruction = 'decide', ('Tester·Reviewer 보고와 결과물을 요청 목표와 대조하세요. 일치하면 decide(accepted), '
+                                                 '다르면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.')
                 discriminator = str(max(e['id'] for e in current))
+            elif coordinator:
+                instruction = 'Tester 시험 보고와 Reviewer 취합 보고를 기다리세요.'
         elif active and direct and not (stage == 'work' and role == 'builder'):
             pass
         elif active and stage in ('proposal', 'rebuttal') and allowed_planner:
@@ -263,11 +303,18 @@ class Engine:
                 discriminator += f':answer-{answered["answer_event"]}'
         key = f'{run}:{seat}:{role}:{provider}:{stage}:{row["round"]}:{action}:{task_id or ""}:{discriminator}' if action else None
         references = []
-        for e in db.execute("SELECT id,seat,role,provider,kind,body FROM events WHERE run_id=? AND kind IN ('proposal','rebuttal','spec','review','reply') ORDER BY id", (run,)):
+        for e in db.execute("SELECT id,seat,role,provider,kind,body FROM events WHERE run_id=? AND kind IN ('start','input','proposal','rebuttal','spec','review','reply','test_report') ORDER BY id", (run,)):
             body = json.loads(e['body'])
-            if e['kind'] in ('review', 'reply') and body.get('round') != row['round']:
+            if e['kind'] in ('start', 'input', 'test_report') and not direct:
                 continue
-            references.append({'id':e['id'], 'seat':e['seat'], 'role':e['role'], 'provider':e['provider'], 'kind':e['kind'], 'verdict':body.get('verdict'), 'refs':body.get('refs', []), 'excerpt':(body.get('sentences') or [''])[0]})
+            if e['kind'] in ('review', 'reply', 'test_report') and body.get('round') != row['round']:
+                continue
+            item = {'id':e['id'], 'seat':e['seat'], 'role':e['role'], 'provider':e['provider'], 'kind':e['kind'], 'verdict':body.get('verdict'), 'refs':body.get('refs', []), 'excerpt':(body.get('sentences') or [body.get('topic', '')])[0]}
+            if e['kind'] in ('start', 'input'):
+                item['excerpt'] = body.get('topic', '')
+            if e['kind'] == 'test_report':
+                item['passed'] = body.get('passed')
+            references.append(item)
         own_tasks = [dict(t) for t in db.execute("SELECT id,parent_id,title,paths,assignee,provider,status,expires,artifact FROM tasks WHERE run_id=? AND assignee=? AND provider=? ORDER BY id", (run, seat, provider))] if role == 'builder' else []
         for task in own_tasks:
             task['paths'] = json.loads(task['paths'])
@@ -281,7 +328,7 @@ class Engine:
                 'actor':{'seat':seat, 'role':role, 'provider':provider}, 'context':{'topic':row['topic'], 'stage':stage, 'round':row['round'], 'candidate':row['candidate'], 'prepared_candidate':prepared_candidate, 'base_artifact':row['base_artifact'], 'receipt':receipt, 'references':references, 'own_tasks':own_tasks, 'question':dict(pending) if pending else (dict(answered) if answered and answered['stage'] == stage and answered['round'] == row['round'] else None)}}
 
     def _event(self, db, run, seat, role, provider, kind, body):
-        allowed = {'start': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'cancel': set(), 'stop': set()}
+        allowed = {'start': {'topic'}, 'input': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences','round'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'cancel': set(), 'stop': set()}
         payload = {k: v for k, v in body.items() if k in allowed.get(kind, set())}
         canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         if len(canonical.encode()) > 24000:
@@ -298,10 +345,20 @@ class Engine:
             if not isinstance(topic, str) or not topic.strip() or len(topic) > 1000:
                 raise ValueError('주제가 필요합니다.')
             mode = data.get('mode')
-            if mode not in (None, 'direct'):
-                raise ValueError("mode는 생략하거나 'direct'여야 합니다.")
-            # direct: one member's request goes straight to the main seat without the four-seat proposal gate.
-            version, stage = (3, 'spec') if mode == 'direct' or (seat == 0 and role == 'main') else (1 if role == 'main' else 2, 'proposal')
+            if mode not in (None, 'direct', 'proposal'):
+                raise ValueError("mode는 생략하거나 'direct' 또는 'proposal'이어야 합니다.")
+            # Default (direct): one member's request goes straight to the central Main Agent.
+            # 'proposal' keeps the older four-seat proposal/rebuttal flow and is opt-in.
+            if mode == 'proposal' and not (seat == 0 and role == 'main'):
+                version, stage = (1 if role == 'main' else 2), 'proposal'
+            else:
+                version, stage = 3, 'spec'
+                # Planners usually send the same topic; requests that arrive before main writes the spec are merged.
+                # mode='direct' always opens a separate run.
+                waiting = db.execute("SELECT id FROM runs WHERE workflow_version=3 AND stage='spec' AND hidden=0 AND (deadline IS NULL OR deadline>?) ORDER BY id DESC LIMIT 1", (time.time(),)).fetchone() if mode is None else None
+                if waiting:
+                    event = self._event(db, waiting['id'], seat, role, provider, 'input', {'topic': topic.strip()})
+                    return {'run_id': waiting['id'], 'event_id': event, 'merged': True}
             run = db.execute('INSERT INTO runs(topic,stage,workflow_version) VALUES(?,?,?)', (topic.strip(), stage, version)).lastrowid
             event = self._event(db, run, seat, role, provider, 'start', {'topic': topic.strip()})
             return {'run_id': run, 'event_id': event}
@@ -393,6 +450,8 @@ class Engine:
                 reviews = [e for e in current if e['kind'] == 'review']
                 if kind == 'reply' and direct:
                     raise RuntimeError('직접 요청 실행은 답변 없이 main이 최종 검토합니다.')
+                if kind == 'review' and direct and not any(e['kind'] == 'test_report' and e['body'].get('round') == row['round'] for e in events):
+                    raise RuntimeError('Tester 시험 보고가 먼저 필요합니다.')
                 if kind == 'review':
                     if len(reviews) >= 2 or any((e['seat'] == seat and e['provider'] == provider) if direct else (e['seat'] == seat or e['provider'] == provider) for e in reviews):
                         raise RuntimeError('검토자는 서로 다른 자리와 제공자여야 합니다.')
@@ -523,10 +582,10 @@ class Engine:
         if action == 'revise':
             if not coordinator or row['stage'] != 'review' or row['round'] >= (DIRECT_ROUNDS if direct else 2):
                 raise PermissionError('첫 검토 후 중재자만 수정을 요청합니다.')
-            current = [e for e in events if e['kind'] in ('review', 'reply') and e['body'].get('round') == row['round']]
+            current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not any(e['kind'] == 'review' for e in current):
-                    raise RuntimeError('검토가 한 건 이상 필요합니다.')
+                if not current:
+                    raise RuntimeError('시험 보고 또는 검토가 한 건 이상 필요합니다.')
             elif len([e for e in current if e['kind'] == 'review']) != 2 or len([e for e in current if e['kind'] == 'reply']) != 2:
                 raise RuntimeError('두 검토와 두 답변이 필요합니다.')
             ids = data.get('task_ids')
@@ -547,19 +606,31 @@ class Engine:
                 raise PermissionError('main 좌석만 현재 후보를 결정합니다.')
             self.sentences(data, minimum)
             refs = data.get('refs')
-            current = [e for e in events if e['kind'] in ('review', 'reply') and e['body'].get('round') == row['round']]
+            current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not current or not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
+                if not any(e['kind'] == 'review' for e in current) or not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
                     raise RuntimeError('현재 라운드의 검토를 모두 참조해야 합니다.')
             elif len(current) != 4 or not isinstance(refs, list) or len(refs) != 4 or any(type(x) is not int for x in refs) or set(refs) != {e['id'] for e in current}:
                 raise RuntimeError('두 검토와 두 답변을 모두 참조해야 합니다.')
             verdict = data.get('verdict')
-            if verdict not in ('accepted', 'blocked') or (verdict == 'accepted' and any(e['kind'] == 'review' and e['body'].get('verdict') == 'block' for e in current)):
+            if verdict not in ('accepted', 'blocked') or (verdict == 'accepted' and any((e['kind'] == 'review' and e['body'].get('verdict') == 'block') or (e['kind'] == 'test_report' and e['body'].get('passed') is False) for e in current)):
                 raise RuntimeError('차단 검토가 있거나 판정이 잘못되었습니다.')
             stage = 'test' if verdict == 'accepted' and row['workflow_version'] == 2 else verdict
             db.execute('UPDATE runs SET stage=? WHERE id=?', (stage, run))
             eid = self._event(db, run, seat, role, provider, action, data)
             return {'event_id': eid, 'stage': stage}
+        if action == 'test_report' and direct:
+            if row['stage'] != 'review' or role != 'tester' or provider not in ('codex', 'claude') or db.execute('SELECT 1 FROM tasks WHERE run_id=? AND assignee=?', (run, seat)).fetchone():
+                raise PermissionError('현재 후보를 시험하는 독립 Tester만 보고할 수 있습니다.')
+            self.sentences(data, minimum)
+            if data.get('artifact') != row['candidate'] or type(data.get('passed')) is not bool:
+                raise ValueError('현재 후보의 artifact와 passed(true/false)가 필요합니다.')
+            reports = [e for e in events if e['kind'] == 'test_report' and e['body'].get('round') == row['round']]
+            if len(reports) >= 2 or any(e['seat'] == seat and e['provider'] == provider for e in reports):
+                raise RuntimeError('이번 라운드 시험 보고를 이미 제출했습니다.')
+            evidence = data['evidence'] if isinstance(data.get('evidence'), str) else ''
+            eid = self._event(db, run, seat, role, provider, action, {**data, 'evidence': evidence, 'round': row['round']})
+            return {'event_id': eid, 'stage': 'review'}
         if action == 'test_report':
             if row['workflow_version'] != 2 or row['stage'] != 'test' or role != 'tester':
                 raise PermissionError('시험 단계의 tester만 보고할 수 있습니다.')

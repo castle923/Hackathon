@@ -24,7 +24,7 @@ COMMON_TOOLS = ['room_read', 'room_next', 'room_activity', 'room_ask', 'room_wai
 ROLE_TOOLS = {
     'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit'],
     'reviewer': ['room_artifact_get', 'room_post'],
-    'tester': ['room_verify', 'room_test_report'],
+    'tester': ['room_artifact_get', 'room_verify', 'room_test_report'],
     'docs': ['room_artifact_get', 'room_docs_publish'],
 }
 ROLE_NAMES = {'builder': 'Builder · 구현', 'reviewer': 'Reviewer · 검토', 'tester': 'Tester · 시험', 'docs': 'Docs · 문서'}
@@ -199,12 +199,16 @@ def prepare_role_dir(role_dir, client, python, profile):
 def cli_argv(client, executable, role, config_path, entry, role_dir):
     tools = COMMON_TOOLS + ROLE_TOOLS[role]
     if client == 'claude':
-        return [str(executable), '-p', '--strict-mcp-config', '--mcp-config', str(config_path),
-                '--allowedTools', *[f'mcp__team_room__{tool}' for tool in tools]]
+        # Headless runs cannot answer permission prompts: allow edits inside the role folder and, for testers, Python.
+        local = ['Bash(python:*)', 'Bash(py:*)'] if role == 'tester' else []
+        return [str(executable), '-p', '--strict-mcp-config', '--mcp-config', str(config_path), '--permission-mode', 'acceptEdits',
+                '--allowedTools', *[f'mcp__team_room__{tool}' for tool in tools], *local]
     # Pass the server explicitly so the runner works even before Codex trusts the role folder.
+    # exec never asks, so room tools must be pre-approved or every MCP call is refused.
     argv = [str(executable), 'exec', '--sandbox', 'workspace-write',
             '-c', 'mcp_servers.team_room.command=' + json.dumps(entry['command']),
-            '-c', 'mcp_servers.team_room.args=' + json.dumps(entry['args'])]
+            '-c', 'mcp_servers.team_room.args=' + json.dumps(entry['args']),
+            '-c', 'mcp_servers.team_room.default_tools_approval_mode="approve"']
     if not (role_dir / '.git').exists():
         argv.append('--skip-git-repo-check')
     return argv + ['-']

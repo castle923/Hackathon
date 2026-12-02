@@ -44,6 +44,7 @@ def check_room(root: Path):
         run = engine.call(0, "host", "host", "start", {
             "topic": f"Antigravity 연결 점검 {marker} — 팀 체크리스트의 진행 상태를 보여 주는 화면",
             "request_id": marker,
+            "mode": "proposal",
         })["run_id"]
         with Hub(db_path, None, 0, engine, Artifacts(db_path)) as hub:
             hub.RequestHandlerClass = _CheckHandler

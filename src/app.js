@@ -25,6 +25,7 @@ const errors = {
   invalid_team_origin: "팀원이 사용할 HTTPS 주소를 입력하세요. 주소에는 경로나 쿼리를 넣지 마세요.",
   admin_code_unavailable: "관리자 입장 코드가 만료되었거나 이미 사용되었습니다. 호스트에서 새 코드를 발급하세요.",
   local_admin_only: "호스트에서 주소의 호스트 이름이 127.0.0.1인 페이지를 열어 주세요.",
+  invalid_run: "실행을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 고르세요.",
   authentication_required: "이 브라우저의 연결을 다시 확인하세요.",
   internal_error: "서버에서 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
 };
@@ -706,6 +707,43 @@ hostRevokeSubmit.addEventListener("click", async () => {
   }
 });
 
+const hostHideRun = byId("host-hide-run");
+const hostHideSubmit = byId("host-hide-submit");
+function renderHideOptions() {
+  const keep = hostHideRun.value;
+  const options = [...state.runs].reverse().map((run) => {
+    const topic = String(run.topic ?? "").split("\n")[0];
+    const option = element("option", `#${run.id} · ${topic.length > 28 ? topic.slice(0, 28) + "…" : topic}${run.hidden ? " · 숨김" : ""}`);
+    option.value = run.id;
+    return option;
+  });
+  hostHideRun.replaceChildren(...options);
+  if ([...hostHideRun.options].some((option) => option.value === keep)) hostHideRun.value = keep;
+  syncHideButton();
+}
+function syncHideButton() {
+  const run = state.runs.find((item) => item.id === Number(hostHideRun.value));
+  hostHideSubmit.textContent = run?.hidden ? "다시 표시" : "숨기기";
+  hostHideSubmit.disabled = !run;
+}
+hostHideRun.addEventListener("change", syncHideButton);
+hostHideSubmit.addEventListener("click", async () => {
+  const run = state.runs.find((item) => item.id === Number(hostHideRun.value));
+  if (teamOriginPanel.hidden || !run || hostHideSubmit.disabled) return;
+  hostHideSubmit.disabled = true;
+  status("host-hide-status", run.hidden ? "다시 표시하는 중입니다." : "숨기는 중입니다.", "waiting");
+  try {
+    await api("host-hide", { run_id: run.id, hidden: !run.hidden });
+    status("host-hide-status", run.hidden ? `실행 #${run.id}을 다시 표시했습니다.` : `실행 #${run.id}을 숨겼습니다.`);
+    void refresh();
+  } catch (error) {
+    status("host-hide-status", error.message, "error");
+    if ([401, 403].includes(error.status)) void refresh();
+  } finally {
+    syncHideButton();
+  }
+});
+
 function showRoom(session) {
   resetMapPreview();
   setRoomView("map");
@@ -1183,7 +1221,9 @@ async function refresh() {
     state.cursor = result.next_cursor;
     state.catchingUp = result.events.length === 50;
     const priorRun = state.run;
-    state.run ??= state.runs.at(-1)?.id ?? null;
+    if (state.runs.find((run) => run.id === state.run)?.hidden) state.run = null;
+    state.run ??= state.runs.filter((run) => !run.hidden).at(-1)?.id ?? null;
+    renderHideOptions();
     if (state.run !== priorRun) resetMapPreview();
     state.loaded = true;
     mapConnected = true;
@@ -1316,11 +1356,12 @@ byId("timeline-filter").addEventListener("change", applyFilter);
 
 function renderWorkflow(run, events, tasks) {
   const fiveRoles = !run || run.workflow_version === 2;
-  const names = fiveRoles ? ["Planner", "Builder", "Reviewer", "Tester", "Docs"] : ["토론", "구현", "교차 검토", "결정"];
+  const direct = run?.workflow_version === 3;
+  const names = direct ? ["요청 병합", "구현", "시험·검토", "Main 판정"] : fiveRoles ? ["Planner", "Builder", "Reviewer", "Tester", "Docs"] : ["토론", "구현", "교차 검토", "결정"];
   const interrupted = run && ["cancelled", "expired"].includes(run.stage);
   const lastTransition = events.findLast((e) => ["spec", "revise", "candidate", "decide", "test_report"].includes(e.kind));
   const reviewed = run && !state.catchingUp && events.filter((e) => e.body.round === run.round && ["review", "reply"].includes(e.kind)).length === 4;
-  const reviewStep = reviewed && !fiveRoles ? 3 : 2;
+  const reviewStep = direct ? (events.some((e) => e.kind === "review" && e.body.round === run.round) ? 3 : 2) : reviewed && !fiveRoles ? 3 : 2;
   const stoppedAt = ({spec:1, revise:1, candidate:reviewStep, decide:3, test_report:4})[lastTransition?.kind] ?? 0;
   const index = interrupted ? stoppedAt : ({ proposal: 0, rebuttal: 0, spec: 0, work: 1, review: reviewStep, test: 3, docs: 4, accepted: names.length - 1, blocked: fiveRoles ? 2 : 3 }[run?.stage] ?? -1);
   const activeState = interrupted ? "stopped" : ({ accepted: "done", blocked: "blocked" }[run?.stage] ?? "current");
@@ -1352,16 +1393,28 @@ function renderWorkflow(run, events, tasks) {
     const done = new Set(events.filter((e) => e.kind === run.stage).map((e) => e.seat));
     const waiting = [1, 2, 3, 4].filter((seat) => !done.has(seat));
     next = waiting.length ? `${waiting.join("·")}번 Gemini 메인: ${run.stage === "proposal" ? "제안" : "다른 좌석 제안을 참조한 반론"} 작성` : "다음 단계 반영을 기다리는 중입니다.";
-  } else if (run?.stage === "spec") next = "4번 Gemini 메인: 반론을 종합해 명세를 작성하세요.";
+  } else if (run?.stage === "spec") next = direct
+    ? `Main Agent: 모인 요청 ${events.filter((e) => ["start", "input"].includes(e.kind)).length}건을 하나의 명세로 병합 중 · 명세 전까지 다른 Planner 요청은 이 실행에 합쳐집니다.`
+    : "4번 Gemini 메인: 반론을 종합해 명세를 작성하세요.";
   else if (run?.stage === "work") {
+    const coordinator = direct ? "Main Agent" : "4번 Gemini";
     const outstanding = tasks.filter((task) => task.status !== "done");
     next = outstanding.length ? outstanding.map((task) => {
       const children = outstanding.filter((child) => child.parent_id === task.id);
       const action = children.length ? `하위 작업 ${children.map((child) => "#" + child.id).join(", ")} 제출 대기` :
         task.status === "claimed" && task.expires * 1000 > Date.now() ? "구현 후 제출" : "작업 수락";
       return `${task.assignee}번 ${providerNames[task.provider] ?? task.provider} · #${task.id} ${action}`;
-    }).join(" / ") : tasks.length ? "4번 Gemini가 제출된 변경을 합치고 후보를 시험할 차례입니다." : "4번 Gemini가 명세를 파일별 작업으로 나눠 빌더에게 배정할 차례입니다.";
+    }).join(" / ") : tasks.length ? `${coordinator}가 제출된 변경을 합쳐 후보를 만들 차례입니다.` : `${coordinator}가 명세를 파일별 작업으로 나눠 빌더에게 배정할 차례입니다.`;
     if (run.round) next = `수정 후 재검토 준비 · ${next}`;
+  } else if (run?.stage === "review" && direct) {
+    const current = events.filter((e) => e.body.round === run.round);
+    const reports = current.filter((e) => e.kind === "test_report");
+    const reviews = current.filter((e) => e.kind === "review");
+    const authors = new Set(tasks.map((task) => task.assignee));
+    const free = [1, 2, 3, 4].filter((seat) => !authors.has(seat)).join("·") || "없음";
+    if (!reports.length) next = `${run.round}회차 시험 대기 · 구현하지 않은 좌석(${free})의 Tester가 후보를 시험해 보고합니다.`;
+    else if (!reviews.length) next = `시험 보고 ${reports.length}건(${reports.every((e) => e.body.passed) ? "통과" : "실패 포함"}) · Reviewer가 제출과 시험 결과를 취합해 Main에게 보고합니다.`;
+    else next = `시험 ${reports.length}건 · 검토 ${reviews.length}건 도착 · Main Agent가 요청 목표와 대조해 채택하거나 재작업을 지시합니다.`;
   } else if (run?.stage === "review") {
     const current = events.filter((e) => e.body.round === run.round && ["review", "reply"].includes(e.kind));
     const reviews = current.filter((e) => e.kind === "review");
@@ -1413,10 +1466,11 @@ function renderRoom() {
     }
     return seats;
   });
-  renderChanged("runs", [state.runs, state.loaded], () => {
-    if (!state.runs.length) return element("p", state.loaded ? "등록된 실행이 없습니다." : "불러오는 중", "muted");
+  const visibleRuns = state.runs.filter((run) => !run.hidden);
+  renderChanged("runs", [visibleRuns, state.loaded], () => {
+    if (!visibleRuns.length) return element("p", state.loaded ? "등록된 실행이 없습니다." : "불러오는 중", "muted");
     const list = document.createDocumentFragment();
-    for (const run of [...state.runs].reverse()) {
+    for (const run of [...visibleRuns].reverse()) {
       const button = element("button", undefined, "run-button");
       button.type = "button";
       button.dataset.run = run.id;
@@ -1507,7 +1561,12 @@ function renderAgentMap(live) {
       motion = accepted ? "done" : "unknown";
       label = `${stages[run.stage]} · 실행 종료`;
     } else if (run && node === "main") {
-      label = mainEvents.length ? "조정 기록 있음" : "분배 대기";
+      // The central Main Agent reports as seat 0; its runner shows "running" while its CLI works on this run.
+      const mainReport = activities.find((a) => a.seat === 0 && a.role === "main" && ["thinking", "working", "waiting"].includes(a.state));
+      const mainRunning = (state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running");
+      motion = mainReport?.state ?? (mainRunning ? "working" : "waiting");
+      nodeState = mainReport || mainRunning ? "active" : "idle";
+      label = mainReport ? `${motionLabels[motion]} · Main 보고` : mainRunning ? "작업 중 · Main 러너 실행" : mainEvents.length ? "조정 기록 있음" : "분배 대기";
     } else if (run) {
       nodeState = data.state;
       motion = data.reported?.state ?? (data.lease ? "working" : "unknown");
@@ -1628,7 +1687,13 @@ function renderMapMetrics(map, live, run, tasks, events, stale) {
   const latestRevision = events.findLast((e) => e.kind === "revise");
   const hasCurrentCandidate = latestCandidate && (!latestRevision || latestCandidate.id > latestRevision.id);
   const reviews = hasCurrentCandidate ? events.filter((e) => ["review", "reply"].includes(e.kind) && e.body.round === run?.round) : [];
-  const values = live ? {
+  const direct = run?.workflow_version === 3;
+  const reports = hasCurrentCandidate ? events.filter((e) => ["test_report", "review"].includes(e.kind) && e.body.round === run?.round) : [];
+  const values = live && direct ? {
+    discussion: { value: new Set(events.filter((e) => ["start", "input"].includes(e.kind)).map((e) => e.seat)).size, total: 4, unit: "요청한 좌석 · 병합" },
+    build: { value: tasks.filter((t) => t.status === "done").length, total: tasks.length, unit: "완료된 작업" },
+    review: { value: new Set(reports.map((e) => e.kind)).size, total: 2, unit: hasCurrentCandidate ? `${run?.round || 1}회차 시험·검토 보고` : "후보 시험·검토 대기" },
+  } : live ? {
     discussion: { value: new Set(events.filter((e) => e.kind === "proposal").map((e) => e.seat)).size, total: 4, unit: "제안한 좌석" },
     build: { value: tasks.filter((t) => t.status === "done").length, total: tasks.length, unit: "완료된 작업" },
     review: { value: new Set(reviews.map((e) => `${e.kind}:${e.seat}:${e.provider}`)).size, total: 4, unit: hasCurrentCandidate ? `${run?.round || 1}회차 검토·답변` : "후보 검토·답변 대기" },
@@ -1640,6 +1705,12 @@ function renderMapMetrics(map, live, run, tasks, events, stale) {
   for (const [key, metric] of Object.entries(values)) {
     const box = map.querySelector(`[data-metric="${key}"]`);
     if (!box) continue;
+    const title = ({ discussion: direct ? "요청 병합" : "메인 제안", build: "빌더 제출", review: direct ? "시험·검토" : "교차 검토" })[key];
+    const heading = box.querySelector("h3");
+    if (heading && heading.textContent !== title) {
+      heading.textContent = title;
+      box.querySelector("progress")?.setAttribute("aria-label", `${title} 진행도`);
+    }
     const unavailable = live && !run;
     const unknownTotal = live && key === "build" && metric.total === 0;
     const text = unavailable || unknownTotal ? "—" : `${metric.value}/${metric.total}`;

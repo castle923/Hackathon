@@ -179,25 +179,25 @@ def request(url, endpoint, data, token=None, *, trusted_lan=False):
 
 HELP = {
     'activity': '현재 역할의 실제 상태만 보고: run_id, request_id, state(thinking|working|waiting). 90초 후 만료되므로 상태가 계속될 때 새 request_id로 갱신하세요. 내용·추론은 보내지 마세요.',
-    'start': "topic, request_id, mode='direct'로 요청을 main에게 바로 보냅니다. main이 명세·배분·취합·최종 검토를 맡습니다. mode를 빼면 네 좌석 제안·반론 방식입니다.",
+    'start': "topic, request_id로 요청을 Main Agent에게 보냅니다. Main이 명세를 쓰기 전에 들어온 다른 Planner 요청은 같은 실행에 합쳐집니다(merged=true). 따로 실행하려면 mode='direct', 네 좌석 제안·반론 방식은 mode='proposal'.",
     'read': 'run_id(선택), after(선택)로 작업, 사건과 커서를 읽습니다.',
     'next': 'run_id와 after로 현재 역할의 상태와 다음 행동을 확인합니다.',
     'ask': '현재 작업에 사람의 결정이 꼭 필요하면 run_id, request_id, text로 질문합니다. room_next에서 답변을 확인하세요.',
-    'test_report': 'Tester: run_id, request_id, artifact, evidence, passed, sentences를 제출합니다. 검증된 현재 후보의 시험 영수증을 사용하세요.',
+    'test_report': 'Tester: run_id, request_id, artifact, passed, sentences(evidence는 선택)로 현재 후보의 시험 결과를 제출합니다. 4좌석 방식에서는 검증된 시험 영수증의 evidence가 필요합니다.',
     'docs_publish': 'Docs: run_id, request_id, artifact, markdown으로 채택할 후보의 실행·인수 문서를 제출합니다.',
     'post': 'run_id, request_id, kind, sentences, refs; review/reply는 artifact, review는 verdict도 지정합니다.',
     'delegate': 'run_id, request_id, title, paths, assignee, provider; 하위 배정은 parent_id와 lease가 필요합니다. 직접 요청 실행의 main은 run_id, request_id, task_id, assignee, provider로 대기 중인 작업을 다른 Builder에게 다시 배정합니다.',
     'claim': 'builder가 run_id, request_id, task_id로 작업을 획득합니다.',
     'renew': 'builder가 run_id, request_id, task_id, lease로 임대를 갱신합니다.',
     'submit': 'builder가 run_id, request_id, task_id, lease, artifact SHA-256, sentences를 제출합니다.',
-    'candidate': '4번 Gemini 중재자이 run_id, request_id, artifact SHA-256, 검증 evidence를 제출합니다.',
-    'revise': '4번 Gemini 중재자이 run_id, request_id, task_ids로 완료된 작업을 수정 대상으로 다시 엽니다.',
-    'decide': '4번 Gemini 중재자이 run_id, request_id, artifact, refs, sentences, verdict로 판정합니다.',
-    'cancel': '4번 Gemini 중재자이 run_id와 request_id로 중단합니다.',
+    'candidate': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 run_id, request_id, artifact SHA-256, 검증 evidence를 제출합니다.',
+    'revise': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 run_id, request_id, task_ids로 완료된 작업을 수정 대상으로 다시 엽니다.',
+    'decide': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 run_id, request_id, artifact, refs, sentences, verdict로 판정합니다.',
+    'cancel': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 run_id와 request_id로 중단합니다.',
     'artifact_put': 'builder: run_id, task_id, lease, files(상대경로: 텍스트 객체)로 산출물 스냅샷을 등록합니다.',
     'artifact_get': '참여자: run_id, artifact SHA-256으로 산출물 파일을 읽습니다.',
-    'candidate_build': '4번 Gemini 중재자: run_id로 완료된 작업을 결합하고 후보 해시를 받습니다.',
-    'verify': '4번 Gemini 중재자가 후보를 검증합니다. Tester는 시험 단계에서 같은 run_id와 artifact로 기존 시험 증거를 확인합니다.',
+    'candidate_build': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini): run_id로 완료된 작업을 결합하고 후보 해시를 받습니다.',
+    'verify': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 후보를 검증합니다. Tester는 시험 단계에서 같은 run_id와 artifact로 기존 시험 증거를 확인합니다.',
 }
 
 

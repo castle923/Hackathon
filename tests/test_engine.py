@@ -28,7 +28,7 @@ class EngineTest(unittest.TestCase):
         return self.call(seat, 'main', 'gemini', 'post', run_id=self.run, kind=kind, sentences=self.sentences, refs=data.pop('refs', []), **data)['event_id']
 
     def prepare(self):
-        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제')['run_id']
+        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제', mode='proposal')['run_id']
         proposals = [self.post(i, 'proposal') for i in range(1, 5)]
         for i in range(1, 5):
             self.post(i, 'rebuttal', refs=[proposals[i % 4]])
@@ -102,7 +102,7 @@ class EngineTest(unittest.TestCase):
             self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=ids[0], lease=leases[0], artifact='a'*64, sentences=self.sentences)
 
     def test_sentence_boundaries_and_deadline(self):
-        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제')['run_id']
+        self.run = self.call(1, 'main', 'gemini', 'start', topic='주제', mode='proposal')['run_id']
         for count in (14, 21):
             with self.assertRaises(ValueError):
                 self.call(1, 'main', 'gemini', 'post', run_id=self.run, kind='proposal', refs=[], sentences=['문장입니다.'] * count)
@@ -166,8 +166,8 @@ class EngineTest(unittest.TestCase):
                 self.call(4, 'main', 'gemini', 'delegate', run_id=self.run, title='다른 작업', paths=[path], assignee=3, provider='claude')
 
     def test_activity_scope_identity_expiry_and_revoke(self):
-        run1 = self.call(1, 'main', 'gemini', 'start', topic='첫 실행')['run_id']
-        run2 = self.call(2, 'main', 'gemini', 'start', topic='둘째 실행')['run_id']
+        run1 = self.call(1, 'main', 'gemini', 'start', topic='첫 실행', mode='proposal')['run_id']
+        run2 = self.call(2, 'main', 'gemini', 'start', topic='둘째 실행', mode='proposal')['run_id']
         now = time.time()
         data = {'run_id': run1, 'request_id': 'activity-fixed', 'state': 'thinking'}
         with patch('engine.time.time', return_value=now):
@@ -199,7 +199,7 @@ class EngineTest(unittest.TestCase):
         with closing(sqlite3.connect(path)) as db, db:
             db.execute('CREATE TABLE runs(id INTEGER PRIMARY KEY, topic TEXT NOT NULL, stage TEXT NOT NULL, candidate TEXT, round INTEGER NOT NULL DEFAULT 0)')
         old = Engine(path)
-        run = old.call(1, 'main', 'gemini', 'start', {'topic':'기존 DB', 'request_id':'old-start'})['run_id']
+        run = old.call(1, 'main', 'gemini', 'start', {'topic':'기존 DB', 'request_id':'old-start', 'mode':'proposal'})['run_id']
         old.call(1, 'main', 'gemini', 'activity', {'run_id':run, 'request_id':'old-activity', 'state':'waiting'})
         self.assertEqual(old.call(1, 'main', 'gemini', 'read', {'run_id':run})['activities'][0]['state'], 'waiting')
 
@@ -231,7 +231,8 @@ class EngineTest(unittest.TestCase):
         one = ['확인했습니다.']
         # A single member's request goes straight to the main seat; no proposal gate.
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
-        self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'][:2], '요청')
+        with patch('engine.MERGE_SECONDS', 0):
+            self.assertIn('병합', self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'])
         with self.assertRaises(RuntimeError):
             self.call(1, 'planner', 'gemini', 'post', run_id=self.run, kind='proposal', sentences=one, refs=[])
         with self.assertRaises(PermissionError):
@@ -242,8 +243,19 @@ class EngineTest(unittest.TestCase):
         lease = self.call(3, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
         self.call(3, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact='a'*64, sentences=one)
         self.assertEqual(self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')['round'], 1)
-        review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='c'*64, verdict='block', refs=[], sentences=one)['event_id']
+        # Tester reports first; the reviewer then gathers builder and tester results for main.
+        self.assertEqual(self.call(1, 'reviewer', 'codex', 'next', run_id=self.run)['next_action']['runnable'], False)
+        with self.assertRaises(RuntimeError):
+            self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='c'*64, verdict='block', refs=[], sentences=one)
+        with self.assertRaises(PermissionError):
+            self.call(3, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=True, sentences=one)
+        self.assertEqual(self.call(2, 'tester', 'claude', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'test_report')
+        report = self.call(2, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=False, sentences=one)['event_id']
+        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='c'*64, verdict='block', refs=[report], sentences=one)['event_id']
         self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='c'*64, refs=[review], verdict='blocked', sentences=one)
         # Main finds the result lacking and orders rework.
         self.assertEqual(self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[task])['stage'], 'work')
         lease = self.call(3, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
@@ -251,8 +263,11 @@ class EngineTest(unittest.TestCase):
         self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='d'*64, evidence='main-review')
         with self.assertRaises(RuntimeError):
             self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[review], verdict='accepted', sentences=one)
-        review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='d'*64, verdict='approve', refs=[], sentences=one)['event_id']
-        result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[review], verdict='accepted', sentences=one)
+        report = self.call(2, 'tester', 'claude', 'test_report', run_id=self.run, artifact='d'*64, passed=True, sentences=one)['event_id']
+        review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='d'*64, verdict='approve', refs=[report], sentences=one)['event_id']
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[review], verdict='accepted', sentences=one)
+        result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[report, review], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
 
     def test_direct_requests_from_two_members_run_side_by_side(self):
@@ -262,11 +277,43 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((runs[first], runs[second]), ('spec', 'spec'))
         with self.assertRaises(ValueError):
             self.call(1, 'planner', 'gemini', 'start', topic='셋', mode='other')
+        # Without a mode a member's request joins the direct run still waiting for its spec; the four-seat flow is opt-in.
+        plain = self.call(2, 'planner', 'gemini', 'start', topic='기본')['run_id']
+        self.assertEqual(plain, second)
+        legacy = self.call(2, 'planner', 'gemini', 'start', topic='제안', mode='proposal')['run_id']
+        versions = {r['id']: (r['workflow_version'], r['stage']) for r in self.call(4, 'planner', 'gemini', 'read')['runs']}
+        self.assertEqual((versions[plain], versions[legacy]), ((3, 'spec'), (2, 'proposal')))
+        # The central Main Agent never takes turns in four-seat runs.
+        self.assertFalse(self.call(0, 'main', 'claude', 'next', run_id=legacy)['next_action']['runnable'])
         # The central Main Agent (seat 0) is outside the member seats and always starts direct runs.
         own = self.call(0, 'main', 'claude', 'start', topic='main 요청')['run_id']
         self.assertEqual({r['id']: r['workflow_version'] for r in self.call(0, 'main', 'claude', 'read')['runs']}[own], 3)
         with self.assertRaises(PermissionError):
             self.call(0, 'builder', 'claude', 'read')
+
+    def test_planner_requests_merge_into_one_spec_then_each_command_is_its_own_run(self):
+        one = ['확인했습니다.']
+        first = self.call(1, 'planner', 'gemini', 'start', topic='같은 주제')
+        self.assertNotIn('merged', first)
+        self.run = first['run_id']
+        # Main waits for the other planners while the merge window is open.
+        self.assertFalse(self.call(0, 'main', 'claude', 'next', run_id=self.run)['next_action']['runnable'])
+        for seat in (2, 3):
+            joined = self.call(seat, 'planner', 'gemini', 'start', topic=f'{seat}번 관점의 같은 주제')
+            self.assertEqual((joined['run_id'], joined['merged']), (self.run, True))
+        self.assertFalse(self.call(0, 'main', 'claude', 'next', run_id=self.run)['next_action']['runnable'])
+        self.call(4, 'planner', 'gemini', 'start', topic='4번 관점')
+        job = self.call(0, 'main', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertEqual(job['action_key'].split(':')[6], 'spec')
+        self.assertEqual([r['kind'] for r in job['context']['references']], ['start', 'input', 'input', 'input'])
+        self.assertEqual(len(self.call(0, 'main', 'claude', 'read')['runs']), 1)
+        # Once main has written the merged spec, every new command opens its own run.
+        self.call(0, 'main', 'claude', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        later = self.call(1, 'planner', 'gemini', 'start', topic='다음 명령')
+        self.assertNotEqual(later['run_id'], self.run)
+        # A single request becomes runnable after the merge window.
+        with patch('engine.MERGE_SECONDS', 0):
+            self.assertTrue(self.call(0, 'main', 'claude', 'next', run_id=later['run_id'])['next_action']['runnable'])
 
     def test_revoked_seat_tasks_are_reported_and_main_reassigns_them(self):
         one = ['확인했습니다.']
@@ -308,6 +355,23 @@ class EngineTest(unittest.TestCase):
         self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=child, lease=lease, artifact='b'*64, sentences=one)
         self.call(2, 'builder', 'codex', 'submit', run_id=self.run, task_id=parent, lease=parent_lease, artifact='a'*64, sentences=one)
         self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'candidate')
+
+    def test_hidden_run_leaves_every_list_but_the_hosts_and_comes_back(self):
+        old = self.call(1, 'planner', 'gemini', 'start', topic='예전 실행', mode='direct')['run_id']
+        kept = self.call(2, 'planner', 'gemini', 'start', topic='남길 실행', mode='direct')['run_id']
+        self.engine.set_hidden(old, True)
+        self.assertEqual([r['id'] for r in self.call(0, 'main', 'claude', 'read')['runs']], [kept])
+        self.assertFalse(any(e['run_id'] == old for e in self.call(1, 'planner', 'gemini', 'read')['events']))
+        host = {r['id']: r['hidden'] for r in self.call(0, 'host', 'host', 'read')['runs']}
+        self.assertEqual(host, {old: 1, kept: 0})
+        # A request never merges into a hidden run that is still waiting for its spec.
+        self.engine.set_hidden(kept, True)
+        fresh = self.call(3, 'planner', 'gemini', 'start', topic='새 요청')
+        self.assertNotIn(fresh['run_id'], (old, kept))
+        self.engine.set_hidden(old, False)
+        self.assertIn(old, [r['id'] for r in self.call(0, 'main', 'claude', 'read')['runs']])
+        with self.assertRaises(ValueError):
+            self.engine.set_hidden(999, True)
 
     def test_revoking_main_agent_clears_its_activity(self):
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
