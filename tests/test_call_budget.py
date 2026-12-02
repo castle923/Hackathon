@@ -1,0 +1,63 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import bridge
+import runner
+
+
+class CallBudgetTest(unittest.TestCase):
+    def test_builder_turn_is_capped_but_can_still_hand_off(self):
+        refused = []
+        spend = bridge.call_budget(3, refused.append)
+        for action in ('read', 'next', 'claim'):
+            spend(action)
+        self.assertEqual(refused, [])
+        spend('read')
+        self.assertEqual(len(refused), 1)
+        for action in bridge.ALWAYS_ALLOWED:
+            spend(action)
+        self.assertEqual(len(refused), 1)
+
+    def test_zero_means_unlimited(self):
+        refused = []
+        spend = bridge.call_budget(0, refused.append)
+        for _ in range(50):
+            spend('read')
+        self.assertEqual(refused, [])
+
+
+class UsageLimitTest(unittest.TestCase):
+    def make_runner(self, log_text):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        item = runner.Runner.__new__(runner.Runner)
+        item.run_id, item.argv, item.fallback_argv = 3, ['C:/bin/claude.exe', '--model', 'big'], ['C:/bin/claude.exe', '--model', 'small']
+        item.cli_log_path = Path(folder.name) / 'cli.log'
+        item.cli_log_path.write_text('old turn: usage limit\n' + log_text, encoding='utf-8')
+        item.log_offset = len('old turn: usage limit\n'.encode('utf-8'))
+        item.log = lambda message: None
+        return item
+
+    def test_limit_in_this_turn_switches_to_fallback_and_notifies(self):
+        item = self.make_runner("Claude usage limit reached. Your limit resets at 3am.\n")
+        with patch.object(runner, 'notify') as sent:
+            self.assertTrue(item.usage_limited())
+        self.assertEqual(item.argv[-1], 'small')
+        sent.assert_called_once()
+
+    def test_other_failures_and_earlier_turns_do_not_switch(self):
+        item = self.make_runner('Error: file not found\n')
+        with patch.object(runner, 'notify') as sent:
+            self.assertFalse(item.usage_limited())
+        self.assertEqual(item.argv[-1], 'big')
+        sent.assert_not_called()
+
+    def test_notify_needs_an_https_url(self):
+        self.assertFalse(runner.notify('x', url=''))
+        self.assertFalse(runner.notify('x', url='http://insecure.example'))
+
+
+if __name__ == '__main__':
+    unittest.main()

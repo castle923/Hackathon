@@ -266,7 +266,8 @@ class EngineTest(unittest.TestCase):
             self.call(3, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=True, sentences=one)
         self.assertEqual(self.call(2, 'tester', 'claude', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'test_report')
         report = self.call(2, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=False, sentences=one)['event_id']
-        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        # Builders-only rooms have no reviewer, so main may judge right away; reports that exist still bind it.
+        self.assertTrue(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
         review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='c'*64, verdict='block', refs=[report], sentences=one)['event_id']
         self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
         with self.assertRaises(RuntimeError):
@@ -284,6 +285,32 @@ class EngineTest(unittest.TestCase):
             self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[review], verdict='accepted', sentences=one)
         result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[report, review], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
+
+    def test_builders_only_run_is_judged_by_main_alone(self):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        tasks = [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
+                           assignee=s, provider='claude')['task_id'] for s in (1, 2)]
+        for seat, task in zip((1, 2), tasks):
+            lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
+            self.call(seat, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact=str(seat)*64, sentences=one)
+        self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
+        self.assertEqual(self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[tasks[0]])['stage'], 'work')
+        lease = self.call(1, 'builder', 'claude', 'claim', run_id=self.run, task_id=tasks[0])['lease']
+        self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=tasks[0], lease=lease, artifact='e'*64, sentences=one)
+        self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='d'*64, evidence='main-review')
+        result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[], verdict='accepted', sentences=one)
+        self.assertEqual(result['stage'], 'accepted')
+
+    def test_freeze_note_appears_only_after_the_freeze_time(self):
+        with patch('engine.FREEZE_AT', '17:00'):
+            day = time.mktime((2026, 12, 6, 16, 59, 0, 0, 0, -1))
+            self.assertEqual(engine.freeze_note(day), '')
+            self.assertIn('동결', engine.freeze_note(day + 120))
+        with patch('engine.FREEZE_AT', ''):
+            self.assertEqual(engine.freeze_note(day + 120), '')
 
     def test_direct_requests_from_two_members_run_side_by_side(self):
         first = self.call(1, 'planner', 'gemini', 'start', topic='하나', mode='direct')['run_id']

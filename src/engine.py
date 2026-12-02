@@ -1,6 +1,7 @@
 import hashlib
 from contextlib import closing
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -10,6 +11,22 @@ from artifacts import Artifacts, safe_path, encode_files
 ACTIVITY_TTL = 90
 DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run before it must decide.
 MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
+FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after which main converges; '' turns it off.
+
+
+def freeze_note(now=None):
+    """Extra instruction for main once the submission freeze time has passed (hackathon deadline 17:30)."""
+    if not FREEZE_AT:
+        return ''
+    try:
+        hour, minute = (int(part) for part in FREEZE_AT.split(':'))
+    except ValueError:
+        return ''
+    local = time.localtime(now if now is not None else time.time())
+    if (local.tm_hour, local.tm_min) < (hour, minute):
+        return ''
+    return (f' 제출 동결 시각({FREEZE_AT})이 지났습니다. 새 기능을 배정하지 말고 통합·버그 수정·README 근거 정리만 하세요.'
+            ' 의도대로 작동하는 후보가 있으면 이번 라운드에 decide(accepted)하세요.')
 
 
 class Engine:
@@ -204,7 +221,8 @@ class Engine:
                 instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
                                'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
             elif not tasks:
-                action, instruction, discriminator = 'delegate', '명세를 연결된 Builder(sub agent)에게 겹치지 않는 경로로 배정하세요.', 'empty'
+                action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
+                                                                  '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
             elif all(t['status'] == 'done' for t in tasks):
                 action, instruction = 'candidate', 'room_candidate_build → room_verify → room_candidate 순서로 결과를 취합해 검토를 여세요.'
                 discriminator = hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
@@ -224,12 +242,11 @@ class Engine:
                     action, instruction = 'review', ('Builder 제출, Tester 시험 보고, 현재 후보를 취합해 명세와 다른 점을 정리하고 '
                                                      'review(approve 또는 block)로 main에게 보고하세요. refs에 test_report ID를 넣으세요.')
                     discriminator = str(max(e['id'] for e in reports))
-            elif coordinator and reviews:
-                action, instruction = 'decide', ('Tester·Reviewer 보고와 결과물을 요청 목표와 대조하세요. 일치하면 decide(accepted), '
-                                                 '다르면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.')
-                discriminator = str(max(e['id'] for e in current))
             elif coordinator:
-                instruction = 'Tester 시험 보고와 Reviewer 취합 보고를 기다리세요.'
+                action, instruction = 'decide', ('Builder들의 제출물과 내 하위 에이전트 결과를 room_artifact_get으로 받아 직접 실행·시험하고 '
+                                                 '요청 목표와 심사 기준(A~D)에 대조하세요. 일치하면 decide(accepted, refs=현재 라운드 보고 전부), '
+                                                 '허점이 있으면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.' + freeze_note(now))
+                discriminator = str(max((e['id'] for e in current), default=0))
         elif active and direct and not (stage == 'work' and role == 'builder'):
             pass
         elif active and stage in ('proposal', 'rebuttal') and allowed_planner:
@@ -584,8 +601,7 @@ class Engine:
                 raise PermissionError('첫 검토 후 중재자만 수정을 요청합니다.')
             current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not current:
-                    raise RuntimeError('시험 보고 또는 검토가 한 건 이상 필요합니다.')
+                pass  # builders-only runs: main may order rework from its own checks
             elif len([e for e in current if e['kind'] == 'review']) != 2 or len([e for e in current if e['kind'] == 'reply']) != 2:
                 raise RuntimeError('두 검토와 두 답변이 필요합니다.')
             ids = data.get('task_ids')
@@ -608,7 +624,7 @@ class Engine:
             refs = data.get('refs')
             current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not any(e['kind'] == 'review' for e in current) or not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
+                if not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
                     raise RuntimeError('현재 라운드의 검토를 모두 참조해야 합니다.')
             elif len(current) != 4 or not isinstance(refs, list) or len(refs) != 4 or any(type(x) is not int for x in refs) or set(refs) != {e['id'] for e in current}:
                 raise RuntimeError('두 검토와 두 답변을 모두 참조해야 합니다.')
