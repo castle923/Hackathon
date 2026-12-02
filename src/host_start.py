@@ -168,10 +168,23 @@ def build_children(args):
     return children
 
 
+def open_dashboard(args):
+    if args.no_browser:
+        return
+    from server import open_admin
+    try:
+        open_admin(DB, 8787)
+    except (OSError, ValueError) as error:
+        log(f'관리자 화면을 열지 못했습니다: {error}')
+
+
 def run(args):
     STATE.mkdir(parents=True, exist_ok=True)
     if listening(8787):
-        raise RuntimeError('8787 포트가 이미 사용 중입니다. 기존 서버 창을 닫고 다시 실행하세요.')
+        # A second double-click on the desktop icon just brings the dashboard back.
+        log('호스트가 이미 실행 중입니다. 관리자 화면만 엽니다.')
+        open_dashboard(args)
+        return
     children = build_children(args)
     by_name = {c.name: c for c in children}
     by_name['server'].start()
@@ -183,6 +196,7 @@ def run(args):
     for child in children[1:]:
         child.start()
     log('호스트가 준비되었습니다. 관리자 화면: ' + LOCAL_URL + '  (종료: Ctrl+C)')
+    open_dashboard(args)
     try:
         while True:
             time.sleep(5)
@@ -224,6 +238,7 @@ def main(argv=None):
     parser.add_argument('--no-lan', action='store_true', help='같은 Wi-Fi용 7410 수신을 열지 않음')
     parser.add_argument('--no-share', action='store_true', help='공인 IP HTTPS 공유를 열지 않음')
     parser.add_argument('--no-main', action='store_true', help='Main Agent 러너를 시작하지 않음')
+    parser.add_argument('--no-browser', action='store_true', help='관리자 화면을 자동으로 열지 않음')
     parser.add_argument('--main-client', default='claude', choices=('claude',), help='Main Agent CLI')
     args = parser.parse_args(argv)
     try:
