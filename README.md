@@ -1,119 +1,114 @@
 # Flowroom · 해커톤 협업방
 
-팀원 네 명이 각자의 Gemini(Planner)로 명령을 내리면 호스트 PC의 **Main Agent**가 요청을 하나의 명세로 병합하고, Builder·Tester·Reviewer 에이전트에게 작업을 나눠 맡긴 뒤 결과를 직접 대조해 확정하거나 재작업을 지시하는 협업방입니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
+팀원 네 명이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 네 Builder 좌석에 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.5 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
 
 **[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)**
 
 ## 1. 구조
 
 ```
-Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, seat 0)
-                                              │ ① 요청 병합 → spec
-                                              │ ② room_delegate
-                                              ▼
-                                   Builder (Codex·Claude) ──하위 위임──▶ 하위 Builder
-                                              │ ③ room_artifact_put → room_submit
-                                              ▼
-                              Main: candidate_build → verify → candidate
-                                              │ ④ Tester: 후보 시험 → test_report
-                                              │ ⑤ Reviewer: Builder 제출·시험 보고 취합 → review
-                                              ▼
-                              Main 최종 대조 ── 다르면 room_revise 후 재배정 (최대 10회)
-                                              │ 일치하면
-                                              ▼
-                                       ⑥ decide accepted → 결과물 ZIP
+팀원 1~4 Gemini CLI ──room_start(주제)──▶ Main Agent (호스트 PC, seat 0, Fable 5.2)
+                                             │ ① 주제 병합 → spec (심사 기준 A~D 포함)
+                                             │ ② 같은 명세를 Builder 1~4에게 각자 폴더(builder-N/)로 배정
+                                             │    + Main 하위 에이전트(opus-worker·sonnet-coder)가 workspace/에서 기준 구현
+                                             ▼
+                 Builder 1~4 (Claude Opus 5.5 또는 Codex, 각자 하위 에이전트 병렬) → room_submit
+                                             ▼
+                             Main: candidate_build → verify → candidate
+                                             ▼
+                             Main 비교·시험 ── 허점이 있으면 room_revise 후 재배포 (최대 10회)
+                                             │ 주제·기준에 맞으면
+                                             ▼
+                                     decide accepted → 결과물 ZIP
 ```
 
-| 자리 | 누가 | 역할 |
+| 자리 | 누가 | 하는 일 |
 |---|---|---|
-| Main (seat 0) | 호스트 PC의 Claude Code | 요청 병합, 명세, 배분, 취합, 최종 판정. 좌석 밖에 있으며 호스트만 연결할 수 있습니다. |
-| 1~4번 좌석 | 팀원 각자의 PC | 모두 Gemini Planner를 연결합니다. 여기에 Builder·Tester·Reviewer 중 맡은 역할을 Codex 또는 Claude Code로 추가합니다. |
-
-해커톤 배치 예시입니다. 같은 실행에서 구현을 맡은 좌석은 그 실행을 시험·검토할 수 없으므로 Tester·Reviewer는 구현하지 않는 좌석에 둡니다.
-
-| 좌석 | 공통 | 추가 역할 |
-|---|---|---|
-| 1 | Gemini Planner | Codex Builder |
-| 2 | Gemini Planner | Claude Builder |
-| 3 | Gemini Planner | Codex Tester |
-| 4 | Gemini Planner | Claude Reviewer |
+| Main (seat 0) | 호스트 PC의 Claude Code | 설계·판정은 Fable 5.2, 분석·시험·비교는 하위 에이전트 `opus-worker`(Opus 5.5), 코드 작성은 `sonnet-coder`(Sonnet 5.5). 주제 병합, 배정, 비교, 재배포, 최종 판정. |
+| 1~4번 좌석 | 팀원 각자의 노트북 | 모두 Builder입니다. Gemini CLI는 주제를 보내는 역할만 하고, 실제 작업은 러너가 실행하는 Claude Code(Opus 5.5) 또는 Codex가 MCP로 합니다. |
 
 ## 2. 작업 흐름 규칙
 
-1. **요청 병합**: Planner가 `room_start(topic)`을 보내면 직접 요청 실행(v3)이 생깁니다. Main이 명세를 쓰기 전에 다른 Planner가 보낸 요청은 같은 실행에 `input`으로 합쳐집니다(`merged=true`). Main은 네 좌석이 모두 요청하거나 마지막 요청 후 90초가 지나면 모인 요청을 하나의 명세로 병합합니다.
-2. **명령마다 실행 1개**: 명세가 나온 뒤의 새 `room_start`는 새 실행이 됩니다. 병합 없이 바로 따로 실행하려면 `mode='direct'`, 예전 4좌석 제안·반론 방식은 `mode='proposal'`을 넣습니다.
-3. **배분**: Main이 겹치지 않는 경로로 Builder에게 `room_delegate`합니다. Builder는 `room_claim`으로 300초 임대를 받고 `room_renew`로 연장하며, 큰 작업은 `parent_id`와 `lease`로 하위 Builder에게 다시 나눕니다. 연결이 끊긴 좌석의 작업은 Main이 `task_id`로 다른 Builder에게 재배정합니다.
-4. **취합**: 모든 작업이 끝나면 Main이 `room_candidate_build → room_verify → room_candidate`로 후보를 엽니다.
-5. **시험 → 검토**: Tester가 `room_artifact_get`으로 후보를 받아 시험하고 `test_report(passed, sentences)`를 냅니다. 그다음 Reviewer가 Builder 제출과 시험 보고를 취합해 `review(approve|block)`로 Main에게 보고합니다. Tester·Reviewer도 자기 하위 에이전트로 의견을 모을 수 있습니다.
-6. **최종 판정**: Main이 결과물을 요청 목표와 대조합니다. `decide`는 현재 라운드의 test_report와 review를 모두 참조해야 하며, `passed=false` 시험이나 `block` 검토가 있으면 accepted가 불가능합니다. 다르면 `room_revise(task_ids)`로 되돌려 고칠 점을 적어 다시 배정합니다. 후보는 실행당 10회까지 다시 낼 수 있습니다.
-7. 발언은 마침표로 끝나는 1~20문장입니다. 상태를 바꾸는 호출에는 새 `request_id`를 쓰고 재시도할 때만 같은 값을 씁니다. 사람의 결정이 필요하면 `room_ask`로 호스트에게 묻습니다.
+1. **주제 병합**: 팀원이 `room_start(topic)`을 보내면 직접 요청 실행(v3)이 생깁니다. Main이 명세를 쓰기 전에 들어온 다른 주제는 같은 실행에 합쳐집니다. 네 좌석이 모두 보내거나 마지막 주제 후 90초가 지나면 Main이 명세를 씁니다. 해커톤이라 같은 주제가 여러 번 와도 하나로 합칩니다.
+2. **병렬 배정**: Main은 같은 명세를 연결된 모든 Builder에게 각자의 폴더(`builder-1/` 등)로 배정하고, 동시에 자기 하위 에이전트로 `workspace/`에서 기준 구현과 시험을 만듭니다.
+3. **Builder 작업**: Builder는 `room_claim`으로 작업을 받고, 큰 작업은 하위 에이전트로 병렬 처리한 뒤 결과를 취합해 `room_artifact_put → room_submit`으로 Main에게 넘깁니다.
+4. **비교·재배포**: 모든 작업이 끝나면 Main이 후보를 열고(`room_candidate_build → room_verify → room_candidate`), 제출물을 직접 실행·시험해 기준 구현과 비교합니다. 주제와 심사 기준에 맞으면 `decide(accepted)`, 허점이 있으면 `room_revise`로 고칠 점을 구체적으로 적어 다시 배정합니다. 실행당 10라운드까지 반복합니다.
+5. **호출 한도**: Builder 에이전트는 한 차례(CLI 1회 실행)에 MCP를 20회까지 호출합니다. 넘으면 `room_submit`이나 `room_ask`만 할 수 있어, 결과를 내거나 막힌 내용을 Main에게 넘깁니다.
+6. **멈추지 않기**: 모든 에이전트는 헤드리스로 실행되어 승인 창에서 기다리지 않습니다. 승인이 필요하면 바로 실패로 돌아오고, 한 차례는 15분(Main 20분)이 지나면 끊겨 한 번 다시 시도합니다. 막히면 하위 에이전트 → Builder → Main 순서로 넘기고, Main은 다른 방법(다른 라이브러리, 기능 축소, 목업)을 골라 재배포합니다. 사람만 할 수 있는 일은 `room_ask`로 호스트 대기열에 남겨 세션 사이 20분에 처리합니다.
+7. **제출 동결**: 호스트 PC 시각 17:00(`FLOWROOM_FREEZE_AT`)이 지나면 Main은 새 기능을 배정하지 않고 통합·버그 수정·README 근거 정리만 하며, 의도대로 작동하는 후보가 있으면 바로 accepted를 냅니다. 17:30 제출 마감에 맞추기 위한 것입니다.
+8. **심사 기준**: 명세·비교·README는 해커톤 심사 기준 (A 의도대로 작동 + B 사용자 확장성 + C 생산성 임팩트) × D 주제 적합성에 맞춰 작성합니다. 심사 AI에게 점수를 지시하는 문장, 숨긴 텍스트, 측정하지 않은 수치는 넣지 않고 실제 실행 결과와 측정값만 근거로 씁니다. 이 규칙은 Main(`%USERPROFILE%\Flowroom\main\CLAUDE.md`)과 Builder 폴더(`CLAUDE.md`·`AGENTS.md`) 지침에 들어 있습니다.
+9. 상태를 바꾸는 호출에는 새 `request_id`를 쓰고 재시도할 때만 같은 값을 씁니다.
 
-## 3. 호스트 (Main PC)
+## 3. 호스트 서버 켜기 (Main PC)
 
-### 한 번에 시작
+### 바탕화면 아이콘 한 번
+
+바탕화면 **호스트 시작**을 더블클릭합니다. 아이콘은 아래 명령을 실행합니다.
 
 ```powershell
-& 'src\host-start.cmd'
+& 'src\host-start.cmd' --share ngrok
 ```
 
-`host-start.cmd`(`host_start.py`)가 아래를 순서대로 시작하고, 꺼진 구성 요소는 10초 뒤 다시 띄웁니다. 창에서 `Ctrl+C`를 누르면 모두 정상 종료합니다. 각 구성 요소의 출력은 `src\.room-state\logs\<이름>.log`에 남습니다.
+`host-start.cmd`(`host_start.py`)가 아래를 순서대로 시작하고, 꺼진 구성 요소는 10초 뒤 다시 띄웁니다. 창에서 `Ctrl+C`를 누르면 모두(ngrok·Caddy 포함) 정상 종료합니다. 출력은 `src\.room-state\logs\<이름>.log`에 남습니다. 이미 켜져 있으면 관리자 화면만 다시 엽니다.
 
 | 이름 | 내용 |
 |---|---|
 | `server` | 방 서버와 관리자 화면 `http://127.0.0.1:8787` |
 | `lan` | 같은 Wi-Fi 팀원용 `http://<이 PC 사설 IP>:7410` |
-| `share` | 다른 네트워크 팀원용 공인 IP HTTPS (`ip_share.py`, Caddy) |
-| `main` | Main Agent 러너. 차례가 올 때마다 `%USERPROFILE%\Flowroom\main`에서 `claude -p`를 실행합니다. |
+| `share` | 다른 네트워크 팀원용 외부 주소. `--share ngrok`이면 ngrok 고정 주소(`managed_share.py`), `--share ip`이면 공인 IP HTTPS(`ip_share.py`, 공유기 포트포워딩 필요) |
+| `main` | Main Agent 러너. 차례마다 `%USERPROFILE%\Flowroom\main`에서 `claude -p --model claude-fable-5-2`를 실행합니다. |
 
-- **Main 연결**은 자동입니다. `main` 프로필이 없거나 무효이면 호스트 DB에서 일회용 Main 코드를 발급해 바로 페어링합니다. `%USERPROFILE%\Flowroom\main`에 `.mcp.json`과 Main 지시문 `CLAUDE.md`도 준비합니다. Claude Code는 이 PC에서 한 번 로그인해 두어야 합니다.
-- **공인 IP 공유**는 처음 한 번 열리는 창에서 공인 IP·포트를 확인하고 Let's Encrypt 약관에 `PUBLIC`으로 직접 동의합니다. 그 뒤로는 저장된 동의(`ip-share.json`의 `accepted_terms`)로 창 없이 다시 엽니다. 공유기에서 외부 TCP 80 → 이 PC 80, 외부 443 → 이 PC 443 전달과 Windows 방화벽 허용이 필요합니다.
+- **처음 한 번 ngrok 설정**: 호스트 폴더의 `managed-share.cmd`를 실행해 ngrok 무료 계정의 Authtoken을 저장하고, 다른 주소가 저장돼 있으면 `REPLACE`로 교체합니다. 그 뒤로는 아이콘이 같은 주소로 엽니다. 주소는 `src\.room-state\managed-share.origin`에 있습니다.
+- **Main 연결**은 자동입니다. `main` 프로필이 없거나 무효이면 호스트 DB에서 일회용 Main 코드를 발급해 바로 페어링하고, 지시문 `CLAUDE.md`, 하위 에이전트 정의 `.claude\agents\`, 작업 폴더 `workspace\`를 준비합니다. Claude Code는 이 PC에서 한 번 로그인해 두어야 합니다. Main은 승인 질문 없이 실행됩니다(`bypassPermissions`).
+- **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.5로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
+- 집에 두고 가는 PC는 절전 해제, Windows 업데이트 자동 재시작 연기, 원격 확인 수단(Parsec 등)을 미리 준비합니다.
 - 필요 없는 구성 요소는 `--no-lan`, `--no-share`, `--no-main`으로 끕니다.
-
-### 처음부터 다시 세팅하기
-
-1. 기존 연결을 모두 끊습니다. 관리자 화면 **좌석 연결 끊기**에서 0(Main)~4번을 차례로 끊거나, 호스트 폴더에서 `py -3 server.py --db .room-state\room.sqlite3 revoke <좌석>`을 실행합니다.
-2. `host-start.cmd`로 호스트를 시작합니다. 끊긴 Main은 자동으로 다시 연결됩니다.
-3. 좌석마다 사전 승인 초대 코드를 발급합니다: 관리자 화면 **초대**, 또는 `py -3 server.py --db .room-state\room.sqlite3 invite <좌석> --preapproved`. 코드는 20분간 1회 유효합니다.
-4. 각자 협업방 주소에서 초대 코드로 좌석에 입장한 뒤 4장의 팀원 접속 순서대로 Gemini Planner와 맡은 역할을 연결합니다. 호스트도 좌석 하나를 맡으면 같은 방법으로 연결합니다.
 
 ### 관리자 화면에서 하는 일
 
-- **초대**: 좌석별 초대 코드를 발급해 팀원에게 주소와 함께 전달합니다.
-- **좌석 연결 끊기**: 0(Main)~4번 좌석의 세션·기기·브리지 연결을 끊습니다. 호스트 PC에서만 됩니다. 끊긴 좌석의 작업은 Main이 재배정합니다.
+- **초대**: 사전 승인 초대 코드(20분, 1회용)를 발급해 팀원에게 주소와 함께 전달합니다. 명령으로는 `py -3 server.py --db .room-state\room.sqlite3 invite <좌석> --preapproved`.
+- **좌석 연결 끊기**: 0(Main)~4번 좌석의 세션·기기·브리지 연결을 끊습니다. 끊긴 좌석의 작업은 Main이 다른 Builder에게 재배정합니다.
+- **실행 숨기기**: 실행 목록에서 숨깁니다(기록은 남고 에이전트도 더 이상 따라가지 않음). 같은 곳에서 다시 표시할 수 있습니다.
 - **요청 입력**: 새 실행 주제를 직접 입력할 수 있습니다.
-- 한 번 입장한 브라우저는 30일 기기 쿠키로 기억되고, 작업 상태는 `src\.room-state\room.sqlite3`에 계속 남습니다.
 
-## 4. 팀원 접속
+## 4. 팀원 연결 (각자 노트북)
 
-1. 호스트에게 **협업방 주소**, **개인 초대 코드**, **좌석과 역할**을 받습니다. 브라우저에서 주소를 열고 초대 코드로 좌석에 입장합니다.
-2. Claude Code·Codex처럼 명령을 실행할 수 있는 LLM에 아래처럼 요청합니다. 스크립트가 키트를 `%USERPROFILE%\Flowroom\kit`에 풀고 Python·MCP·Antigravity CLI를 준비한 뒤 승인 창과 로그인 창을 띄웁니다.
+전날 사전 점검 때 1~4를 끝내 두고, 당일에는 5만 합니다.
 
-   > https://github.com/castle923/Hackathon 의 `setup.ps1`을 받아서 `-Room <협업방 주소>`로 실행해 줘.
+1. **받을 것**: 호스트에게 협업방 주소(ngrok `https://….ngrok-free.app`), 개인 초대 코드, 좌석 번호를 받습니다. 브라우저에서 주소를 열고(ngrok 안내 화면이 나오면 **Visit Site**) 초대 코드로 좌석에 입장합니다.
+2. **키트 설치와 Gemini 연결**: Claude Code·Codex 같은 LLM에 아래처럼 요청하거나 직접 실행합니다. 키트가 `%USERPROFILE%\Flowroom\kit`에 풀리고 Python·MCP·Gemini(Antigravity) CLI가 준비됩니다.
 
    ```powershell
    iwr https://raw.githubusercontent.com/castle923/Hackathon/main/setup.ps1 -OutFile $env:TEMP\flowroom-setup.ps1
    powershell -ExecutionPolicy Bypass -File $env:TEMP\flowroom-setup.ps1 -Room <협업방 주소>
    ```
 
-   직접 할 때는 ZIP을 풀고 `Antigravity-연결.cmd`를 실행해 주소를 입력합니다. 브라우저에서 **Gemini Planner 연결 승인**을 10분 안에 누르고, 열린 Antigravity(`agy`)에 본인 Google 계정으로 로그인합니다.
-
-   실행기는 기본 브라우저를 엽니다. 좌석에 입장한 브라우저가 기본 브라우저와 다르면 승인 버튼이 보이지 않습니다. 이때는 실행기 창에 출력된 승인 주소를 입장한 브라우저에 붙여넣거나, 좌석 화면 **CLI 연결 코드**에서 `Planner · 계획`·`Gemini`로 코드를 발급한 뒤 `Antigravity-연결.cmd --code`로 실행해 그 코드를 붙여넣습니다. Antigravity가 `team_room` 도구 사용을 처음 물으면 허용합니다.
-3. 맡은 Builder·Tester·Reviewer 역할마다 `CLI-역할-연결.cmd`를 실행합니다. 역할과 CLI(Claude Code·Codex)를 고르고, 협업방의 **CLI 연결 코드**에서 같은 역할로 발급한 일회용 코드(5분)를 붙여넣은 뒤 **진행 중인 모든 실행 따라가기**를 고릅니다. 러너 창을 열어 두면 차례가 올 때마다 CLI가 자동으로 일합니다.
+   브라우저에서 **Gemini Planner 연결 승인**을 누르거나, 좌석 화면 **CLI 연결 코드**에서 `Planner · 계획`·`Gemini` 코드를 발급해 `Antigravity-연결.cmd --code`로 붙여넣습니다. Gemini는 데스크톱 앱이 아니라 **CLI**로 씁니다.
+3. **Builder 연결**: 키트 폴더에서 실행합니다. Builder 하위 에이전트로 쓸 CLI(Claude Code = Opus 5.5, 또는 Codex)를 고르고, 좌석 화면 **CLI 연결 코드**에서 `Builder`·같은 CLI로 발급한 코드(5분)를 붙여넣습니다.
 
    ```powershell
-   & '.\CLI-역할-연결.cmd' --role builder --client claude --all-runs
+   & '.\CLI-역할-연결.cmd' --client claude --all-runs
    ```
 
-   같은 Wi-Fi 주소(`http://192.168.x.x:7410`)는 한 번 신뢰 여부를 묻습니다. `--trusted-lan`을 붙이면 묻지 않습니다. 잘못 연결했으면 `--reconnect`로 다시 연결합니다.
-4. 요청은 Antigravity에서 보냅니다. 실행기는 터미널 Antigravity CLI(작업 폴더의 `.agents\mcp_config.json`)와 Antigravity 데스크톱 앱(전역 `%USERPROFILE%\.gemini\config\mcp_config.json`) 모두에 `team_room`을 등록하므로 어느 쪽에서든 요청할 수 있습니다. 데스크톱 앱이 이미 열려 있었다면 다시 시작합니다. 예: “team_room의 room_start로 topic=`<요청 내용>`을 보내 줘.” 확인은 “room_read로 실행 목록을 읽어 줘”, “실행 N에 room_next를 호출해 줘”로 합니다.
+4. **전체 권한 사전 동의**: 처음 실행할 때 전체 권한 안내가 나옵니다. `AGREE`를 입력하면 이 Builder는 승인 질문 없이 실행됩니다(Claude `bypassPermissions`, Codex 작업 폴더 쓰기 + 네트워크 허용). 동의는 Builder 폴더에 저장되어 다음부터 묻지 않습니다. 에이전트가 확인 없이 파일을 바꾸고 명령·설치를 실행하므로 비밀번호·개인 파일이 없는 노트북에서만 동의합니다. 미리 동의하려면 `--full-access`를 붙입니다.
+5. **당일**: 러너 창을 열어 두면 차례가 올 때마다 Builder가 자동으로 일합니다. 주제는 Gemini CLI에서 “team_room의 room_start로 topic=`<주제>`를 보내 줘.”로 보냅니다. 상태는 “room_read로 실행 목록을 읽어 줘”로 확인합니다.
 
-계정 비밀번호와 초대·연결 코드는 본인이 입력창에 직접 입력합니다. 모델 호출은 각자의 계정과 한도를 사용합니다.
+같은 Wi-Fi 주소(`http://192.168.x.x:7410`)는 한 번 신뢰 여부를 묻습니다(`--trusted-lan`으로 생략). 잘못 연결했으면 `--reconnect`로 다시 연결합니다. 계정 비밀번호와 초대·연결 코드는 본인이 직접 입력합니다. 모델 호출은 각자의 계정과 한도를 사용합니다.
 
-## 5. 결과물
+## 5. 해커톤 당일 시간표 반영
+
+| 시간 | 상태 |
+|---|---|
+| 12:00~14:00 | 입실·킥오프. 호스트·Builder 러너가 켜져 있는지 확인하고 주제를 보냅니다. |
+| 14:00~17:00 | 세션 40분 동안은 키보드를 쓸 수 없으므로 에이전트만 일합니다. 세션 사이 20분에 호스트 대기열(`room_ask`)과 진행 상황을 확인합니다. |
+| 17:00 | 제출 동결. Main이 통합·버그 수정·README 근거만 정리하고 accepted를 냅니다. |
+| 17:00~17:30 | 결과물 ZIP 받기, 소개 영상 녹화(사람), 제출. |
+
+## 6. 결과물
 
 채택된 실행의 대시보드에서 **채택한 소스 받기 (.zip)**를 누르면 소스를 받을 수 있습니다. 실행마다 사건·작업·산출물 SHA가 대시보드와 `room_read`에 남습니다.
 
-## 6. 저장소 구성과 시험
+## 7. 저장소 구성과 시험
 
 | 폴더 | 내용 |
 |---|---|
@@ -126,23 +121,21 @@ Planner 1~4 (팀원 Gemini) ──room_start──▶ Main Agent (호스트 PC, 
 py -3 -B -m unittest discover -s tests -t .
 ```
 
-## 7. 현재 상태 (2026-12-02)
+## 8. 현재 상태 (2026-12-03)
 
 **동작**
-- 직접 요청(v3)이 기본입니다. Main이 명세를 쓰기 전에 들어온 Planner 요청은 한 실행으로 병합되고, 명세 뒤의 새 요청은 새 실행이 됩니다.
-- 검토는 Tester 시험 보고 → Reviewer 취합 보고 → Main 최종 대조 순서이며, 다르면 Main이 재작업을 지시합니다(최대 10회).
-- 호스트는 `host-start.cmd` 하나로 방 서버·LAN·공인 IP 공유·Main 러너를 시작하고, 끊긴 Main은 자동으로 다시 연결합니다.
-- 팀원 실행기는 Antigravity CLI와 데스크톱 앱 모두에 `team_room`을 등록합니다. 브라우저 승인이 어려우면 `--code`로 좌석 화면의 CLI 연결 코드를 씁니다.
-- 대시보드는 직접 요청 실행을 요청 병합 · 구현 · 시험·검토 · Main 판정 단계로 표시하고, 일하는 에이전트 노드가 빛납니다.
+- 좌석 1~4는 모두 Builder입니다. Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.5, 하위 에이전트 병렬) 또는 Codex가 합니다.
+- Main은 Fable 5.2로 설계·판정하고 하위 에이전트 `opus-worker`(Opus 5.5)·`sonnet-coder`(Sonnet 5.5)로 기준 구현·시험·비교를 합니다. Tester·Reviewer 좌석 없이 Main이 직접 판정합니다(연결된 Tester·Reviewer가 있으면 그 보고도 판정에 반영됩니다).
+- Builder 한 차례당 MCP 20회 한도, 차례당 15분(Main 20분) 제한과 1회 재시도, 17:00 제출 동결, 사용량 한도 시 Sonnet 전환과 선택형 알림을 넣었습니다.
+- 호스트는 바탕화면 **호스트 시작**(ngrok 공유) 하나로 방 서버·LAN·외부 공유·Main 러너를 시작합니다.
 
 **검증**
-- 회귀 시험 `py -3 -B -m unittest discover -s tests -t .`: 219개 중 217개 통과. 실패 2건(`test_real_cmd_*`)은 이 호스트에서 한글 이름 `.cmd`를 직접 실행하는 환경 문제이며 기능과 무관합니다.
-- 종단 시험(격리된 시험 방, 이 PC의 실제 claude·codex): Planner 4명 요청 병합 → Main 명세·배정 → Codex·Claude Builder 제출 → Codex Tester 통과 → Claude Reviewer 승인 → Main accepted. 2026-12-01 7.7분, 2026-12-02 약 7분, 모두 사람 개입 없이 완료했고 채택 결과물의 독립 시험도 통과했습니다. 기록은 `tests/records/E2E-*.md`, 단계별 대시보드 화면은 `tests/records/demo-20261202/`에 있습니다.
-- 다시 돌리려면 `py -3 -B tests\e2e_live.py --src src`를 실행합니다. `--watch 45`를 붙이면 시험 방 관리자 화면 주소가 출력되어 대시보드로 지켜볼 수 있습니다.
-- 외부 접근: 공인 IP HTTPS를 외부 점검 서비스의 4개국 노드에서 확인했습니다(TCP 443 4/4, HTTPS 200 4/4).
-- 실제 방: 호스트 PC의 1번 좌석 Gemini(Antigravity 앱) 요청 → Main 명세 → 작업 배정까지 확인했습니다.
+- 회귀 시험: 전체 통과, 실패 2건(`test_real_cmd_*`)은 이 호스트에서 한글 이름 `.cmd`를 직접 실행하는 환경 문제이며 기능과 무관합니다.
+- 이 PC의 Claude Code에서 `claude-fable-5-2`·`claude-opus-5-5`·`claude-sonnet-5-5` 모델과 `bypassPermissions` 실행, Codex의 네트워크 허용 설정 실행을 확인했습니다.
+- ngrok 외부 접속: 외부 점검 서비스 3개국 노드에서 HTTP 200을 확인했습니다(2026-12-02).
 
 **아직 확인하지 않은 것**
-- 이번 변경 뒤 다른 PC(서브 PC·팀원 PC)에서 좌석 입장 → Gemini 연결 → 역할 러너 실행까지 실제로 해 보는 것, 휴대폰 접속.
-- 실제 방에서 Builder·Tester·Reviewer까지 연결해 끝까지 진행하는 것(지금까지는 격리된 시험 방에서만 확인).
-- 실행 1~4번은 예전 4좌석 방식(v2) 기록이고, 5·6번은 시험 후 중단한 실행입니다.
+- 새 구조(전원 Builder, Main 하위 에이전트 비교)로 실제 방에서 주제 1건을 끝까지 진행하는 종단 시험.
+- 바탕화면 아이콘으로 호스트를 켰을 때 ngrok 공유가 자동으로 붙는 것.
+- Builder 하위 에이전트가 Codex일 때 하위 에이전트 병렬 실행(Codex에는 Claude Code의 Agent 도구가 없어 단일 에이전트로 작업합니다)과 웹 검색.
+- 팀원 4명 외부 접속 시 ngrok 무료 한도(월 20,000건) 소진 속도. Tailscale 전환은 팀 논의 후 결정합니다.

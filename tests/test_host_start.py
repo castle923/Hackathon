@@ -42,16 +42,22 @@ class HostStartTest(unittest.TestCase):
         self.assertEqual((share.name, share.console, share.argv[-1]), ('share', False, 'managed_share.py'))
         self.assertEqual(len(host_start.build_children(Namespace(no_lan=True, share='ngrok', no_share=True, no_main=True))), 1)
 
-    def test_main_runner_follows_every_run_with_only_room_tools(self):
+    def test_main_runner_follows_every_run_with_room_and_sub_agent_tools(self):
         args = Namespace(no_lan=True, share='ip', no_share=True, no_main=False, main_client='claude')
         with patch.object(host_start, 'MAIN_DIR', Path(self.tmp.name)), patch('shutil.which', return_value='claude'):
             (Path(self.tmp.name) / '.mcp.json').write_text('{}', encoding='utf-8')
             main = host_start.build_children(args)[-1]
         self.assertIn('--all-runs', main.argv)
         cli = json.loads(main.argv[main.argv.index('--argv-json') + 1])
-        self.assertEqual(cli[:2], ['claude', '-p'])
-        self.assertTrue(all(tool.startswith('mcp__team_room__') for tool in cli[cli.index('--allowedTools') + 1:]))
-        self.assertIn('claude -p', (Path(self.tmp.name) / 'CLAUDE.md').read_text(encoding='utf-8'))
+        self.assertEqual(cli[:4], ['claude', '-p', '--model', host_start.MAIN_MODEL])
+        tools = cli[cli.index('--allowedTools') + 1:]
+        self.assertEqual(set(tools) - {f'mcp__team_room__{t}' for t in host_start.MAIN_TOOLS}, set(host_start.MAIN_LOCAL_TOOLS))
+        self.assertEqual(cli[cli.index('--permission-mode') + 1], 'bypassPermissions')
+        fallback = json.loads(main.argv[main.argv.index('--fallback-argv-json') + 1])
+        self.assertEqual(fallback[fallback.index('--model') + 1], host_start.MAIN_FALLBACK_MODEL)
+        self.assertIn('심사 기준', (Path(self.tmp.name) / 'CLAUDE.md').read_text(encoding='utf-8'))
+        for name, (model, _) in host_start.SUB_AGENTS.items():
+            self.assertIn(f'model: {model}', (Path(self.tmp.name) / '.claude' / 'agents' / f'{name}.md').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
