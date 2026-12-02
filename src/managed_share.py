@@ -76,6 +76,9 @@ def read_agent_events(pipe, events, upstream):
             if not isinstance(record, dict) or record.get("msg") not in {"started tunnel", "started endpoint"}:
                 continue
             address = record.get("addr")
+            if isinstance(address, dict):
+                # ngrok 3.39+ logs the upstream as a parsed URL object instead of a string.
+                address = f"{address.get('Scheme')}://{address.get('Host')}{address.get('Path') or ''}"
             if isinstance(address, str) and address.removesuffix("/") == upstream:
                 try:
                     events.put(managed_origin(record.get("url")))
