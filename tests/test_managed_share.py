@@ -65,6 +65,17 @@ class ManagedShareTests(unittest.TestCase):
         self.assertIsNone(events.get_nowait())
         self.assertTrue(events.empty())
 
+    def test_url_object_address_from_newer_ngrok_is_accepted(self):
+        records = [
+            {"msg": "started tunnel", "addr": {"Scheme": "http", "Host": "127.0.0.1:8787", "Path": ""}, "url": OTHER},
+            {"msg": "started tunnel", "addr": {"Scheme": "http", "Host": UPSTREAM.split("//")[1], "Path": ""}, "url": ORIGIN},
+        ]
+        pipe = BytesIO(b"\n".join(json.dumps(item).encode() for item in records))
+        events = SimpleQueue()
+        share.read_agent_events(pipe, events, UPSTREAM)
+        self.assertEqual(events.get_nowait(), ORIGIN)
+        self.assertIsNone(events.get_nowait())
+
     def test_auth_error_classification_drops_raw_error_and_credential(self):
         events = SimpleQueue()
         share.read_agent_events(BytesIO(b'{"err":"fixture token: fake-secret ERR_NGROK_4018"}\n'), events, UPSTREAM)
