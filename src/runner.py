@@ -162,6 +162,9 @@ def print_status(message):
 
 # Text a CLI prints when its plan's usage window is used up (Claude "usage limit", Codex "rate limit", Gemini quota).
 LIMIT_PATTERN = re.compile(r'usage limit|limit reached|hit your limit|rate limit|quota|5-hour limit|resets at', re.IGNORECASE)
+LIMIT_PAUSE_SECONDS = 30 * 60  # after a plan limit with no lighter CLI to fall back on, take no new turns for this long
+# Profile -> time until which it takes no turns. A plan limit is per account, so every run the profile follows pauses.
+_LIMITED_UNTIL = {}
 
 
 def notify(message, url=None):
@@ -214,9 +217,20 @@ class Runner:
         if self.fallback_argv and self.argv != self.fallback_argv:
             self.argv = self.fallback_argv
             message += ' 그동안 가벼운 모델로 바꿔 계속 진행합니다.'
+        else:
+            # No lighter CLI: stop taking turns for a while and tell the room, so main hands this seat's work to others.
+            _LIMITED_UNTIL[self.profile] = time.time() + LIMIT_PAUSE_SECONDS
+            message += f' {LIMIT_PAUSE_SECONDS // 60}분 동안 새 차례를 받지 않고, Main이 이 좌석의 작업을 다른 Builder에게 넘기도록 알립니다.'
+            try:
+                self.presence('limited')
+            except Exception:
+                pass
         self.log(message)
         notify(message)
         return True
+
+    def limited(self):
+        return time.time() < _LIMITED_UNTIL.get(self.profile, 0)
 
     def call(self, action, data):
         transport = {'trusted_lan': True} if self.credentials.get('trusted_lan') is True else {}
@@ -408,6 +422,10 @@ class Runner:
         for attempt in range(6):
             try:
                 data = self.next()
+                if self.limited():
+                    # Keep reporting the limit (it expires in the room after two minutes) and start nothing.
+                    self.presence('limited')
+                    return {**data, 'runnable': False}
                 old = self.state.get(data['action_key']) if data['runnable'] else None
                 if old and old.get('phase') == 'done':
                     self.mark(data['action_key'], 'failed', old['attempts'])

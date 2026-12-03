@@ -176,8 +176,8 @@ class Artifacts:
                 # Direct runs: main uploads the one integrated project that becomes the result; builder folders stay inputs.
                 if row["workflow_version"] != 3 or row[0] != "work":
                     raise PermissionError("직접 요청 실행의 통합 단계에서만 Main 통합본을 올릴 수 있습니다.")
-                from engine import decision_due  # engine imports this module; the deadline lives there
-                if not decision_due() and any(t["status"] != "done" for t in db.execute("SELECT status FROM tasks WHERE run_id=?", (run,))):
+                from engine import decision_due, waited_out  # engine imports this module; the deadline lives there
+                if not decision_due() and not waited_out(db, run) and any(t["status"] != "done" for t in db.execute("SELECT status FROM tasks WHERE run_id=?", (run,))):
                     raise RuntimeError("모든 빌더 제출이 먼저 필요합니다.")
                 files = data.get("files")
                 digest, _ = encode_files(files)

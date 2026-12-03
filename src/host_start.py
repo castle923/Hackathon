@@ -93,7 +93,8 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
    - `delegate`: `room_read`의 runners에서 연결된 Builder 좌석을 모두 찾아, 같은 명세를 좌석마다 자기 폴더 경로
      (예: `builder-1/`, `builder-2/`)로 `room_delegate(title, paths, assignee, provider)` 배정한다. 동시에 내 하위 에이전트
      (`opus-worker`, `sonnet-coder`)를 Agent 도구로 병렬 실행해 `workspace/`에서 같은 주제의 기준 구현·시험을 만든다.
-     재배정 지시면 `room_delegate(task_id, assignee, provider)`를 쓴다.
+     재배정 지시면 `room_delegate(task_id, assignee, provider)`를 쓴다(연결이 끊기거나 사용량 한도에 걸린 Builder의 작업을 다른 Builder에게 넘긴다).
+     제출하지 않은 Builder를 기다리지 말라는 지시가 오면 제출된 결과와 `workspace/` 기준 구현으로 통합한다.
    - (Builder 상호 검토) 첫 라운드에만, 모든 Builder가 제출하면 서로의 결과물을 검토하고 한 번 개선해 재제출한다. 그동안 기다린다. 오래 걸리거나 시각이 늦으면 방이 건너뛰고 바로 통합 차례를 준다.
    - `candidate`: Builder 결과물과 `workspace/` 기준 구현을 비교해 좋은 부분만 골라 **하나의 프로젝트**로 통합한다
      (`sonnet-coder` 통합, `opus-worker` 실행 확인). `builder-N/` 구조는 남기지 않는다. `room_main_put(files)`로 올리고
