@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>해커톤 안내서</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title">불러오는 중…</h1>
+  <p id="status" role="status" aria-live="polite"></p>
+</header>
+<main>
+  <div id="error" role="alert" hidden></div>
+  <div id="content" hidden>
+    <section aria-labelledby="h-search">
+      <h2 id="h-search">검색</h2>
+      <label for="q">키워드 (공백으로 여러 개)</label>
+      <input id="q" type="search" autocomplete="off">
+      <p id="empty" role="status" hidden>결과 없음: 다른 키워드로 검색해 보세요.</p>
+    </section>
+    <div id="sections"></div>
+    <section aria-labelledby="h-calc">
+      <h2 id="h-calc">점수 계산기</h2>
+      <form id="calc">
+        <label for="a">A</label><input id="a" type="number" min="0" step="any" required>
+        <label for="b">B</label><input id="b" type="number" min="0" step="any" required>
+        <label for="c">C</label><input id="c" type="number" min="0" step="any" required>
+        <label for="d">D (1~10)</label><input id="d" type="number" min="1" max="10" step="any" required>
+        <button type="submit">계산</button>
+      </form>
+      <p id="result" role="status" aria-live="polite"></p>
+      <p id="scoreNote"></p>
+    </section>
+  </div>
+</main>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
