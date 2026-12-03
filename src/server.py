@@ -488,6 +488,20 @@ class Handler(BaseHTTPRequestHandler):
                     raise AuthError("profile_name_forbidden", 403)
                 body = session_body(auth.profile_name(conn, actor, data))
             self.send_json(200, body)
+        elif path == "/api/leave":
+            # A member leaves on their own: same cleanup as the host taking the seat back.
+            if self.single_header("Authorization") is not None:
+                raise AuthError("leave_forbidden", 403)
+            if self.read_json():
+                raise AuthError("invalid_leave")
+            with auth.transaction() as conn:
+                actor = self.browser_actor(conn)
+                if not actor:
+                    raise AuthError("authentication_required", 401)
+                if actor["role"] == "host" or actor["seat"] not in SEATS:
+                    raise AuthError("leave_forbidden", 403)
+                seat = actor["seat"]
+            self.send_json(200, auth.revoke(seat, self.server.engine.revoke))
         elif path == "/api/bridge-code" or action:
             data = self.read_json()
             with auth.transaction() as conn:
