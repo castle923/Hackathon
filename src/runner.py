@@ -151,9 +151,11 @@ TRANSIENT_HTTP_STATUSES = (502, 503, 504)
 
 
 def is_transient(error):
-    """Connection drops and gateway errors while the room server restarts are worth retrying."""
+    """Connection drops and gateway errors while the room server restarts are worth retrying. A 404 counts only when
+    the tunnel sent it (ngrok answers 404 while the host's tunnel is offline); the room's own 404 is a real error."""
     return isinstance(error, bridge.TemporaryTransportError) or (
-        isinstance(error, bridge.RoomHTTPError) and error.status in TRANSIENT_HTTP_STATUSES)
+        isinstance(error, bridge.RoomHTTPError) and (error.status in TRANSIENT_HTTP_STATUSES
+                                                     or (error.status == 404 and getattr(error, 'gateway', False))))
 
 
 def print_status(message):

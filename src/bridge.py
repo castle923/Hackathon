@@ -123,9 +123,12 @@ class TemporaryTransportError(RuntimeError):
 
 
 class RoomHTTPError(RuntimeError):
-    def __init__(self, status, detail):
+    def __init__(self, status, detail, gateway=False):
         super().__init__(f'서버 요청 실패 (HTTP {status}).' + (f' {detail}' if detail else ''))
         self.status = status
+        # True when the answer came from a tunnel or proxy in front of the room (ngrok, Caddy), not the room server:
+        # e.g. ngrok answers 404 ERR_NGROK_3200 while the host restarts and its tunnel is briefly offline.
+        self.gateway = gateway
 
 
 def transport_error(error):
@@ -160,9 +163,14 @@ def request(url, endpoint, data, token=None, *, trusted_lan=False):
             return result
     except HTTPError as error:
         code = error.code
+        # The room server always answers errors in JSON; anything else is the tunnel or proxy in front of it.
+        gateway = bool(error.headers and error.headers.get('ngrok-error-code'))
         try:
             raw = error.read(4097)
-            message = json.loads(raw).get('error', '') if len(raw) <= 4096 else ''
+            parsed = json.loads(raw) if len(raw) <= 4096 else None
+            if not isinstance(parsed, dict):
+                gateway = True
+            message = parsed.get('error', '') if isinstance(parsed, dict) else ''
             if not isinstance(message, str) or len(message) > 200 or not message.isprintable():
                 message = ''
             for value in (token, data.get('code'), data.get('lease'), data.get('token'), data.get('request_id')):
@@ -170,9 +178,9 @@ def request(url, endpoint, data, token=None, *, trusted_lan=False):
                     message = message.replace(value, '[숨김]')
             message = re.sub(r'(?i)bearer\s+\S+', 'Bearer [숨김]', message)
         except (ValueError, AttributeError, UnicodeError):
-            message = ''
+            message, gateway = '', True
         error.close()
-        raise RoomHTTPError(code, message) from None
+        raise RoomHTTPError(code, message, gateway) from None
     except (URLError, TimeoutError, OSError) as error:
         raise transport_error(error) from None
 
