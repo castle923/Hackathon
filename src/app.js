@@ -341,6 +341,18 @@ function renderDoc(run, events, tasks, activities, live) {
     g.dataset.on = String(index === stage || (g.dataset.stage === "deep" && stage === 1 && mainBusy));
   }
   const current = LOOP_STAGES[stage];
+  // Main's sub-agents: shown on the moons by the stage Main is in while its runner works (inferred, not reported by the CLI).
+  const moonWork = !mainBusy ? null : {0: {opus: "요청 분석 보조"}, 1: {opus: "시험 항목 작성", sonnet: "기준 구현 작성"},
+    2: {opus: "시험 항목 작성", sonnet: "기준 구현 작성"}, 3: {opus: "제출물 차이 분석", sonnet: "기준 구현 보강"},
+    4: {opus: "통합본 실행·채점", sonnet: "통합본 코드 정리"}}[stage] ?? {};
+  for (const orbit of document.querySelectorAll(".moon-orbit")) {
+    const work = moonWork?.[orbit.dataset.moon];
+    orbit.dataset.busy = String(Boolean(work));
+    const label = orbit.querySelector("[data-moon-status]");
+    const text = work ?? (live ? (mainBusy ? "Main 작업 중 · 대기" : "대기") : {opus: "예시 · 시험", sonnet: "예시 · 구현"}[orbit.dataset.moon]);
+    if (label.textContent !== text) label.textContent = text;
+    if (!live) orbit.dataset.busy = "true";
+  }
   byId("doc-hub-ring")?.setAttribute("stroke", current?.color ?? "var(--line)");
   const hubStep = byId("doc-hub-step");
   if (hubStep) hubStep.textContent = current ? `step ${String(stage + 1).padStart(2, "0")} · R${run?.round ?? 1}` : "대기";
@@ -1602,7 +1614,15 @@ function renderRoom() {
       seats.append(item);
     }
     const free = SEATS.length - taken.length;
-    if (free) seats.append(element("li", `빈 좌석 ${free}개 · 최대 ${SEATS.length}석`, "seat seat-free"));
+    if (free) {
+      const item = element("li", undefined, "seat seat-free");
+      const token = element("span", "+", "seat-token");
+      token.setAttribute("aria-hidden", "true");
+      const labels = element("div");
+      labels.append(element("strong", `빈 좌석 ${free}개`), element("small", `최대 ${SEATS.length}석 · 연결하면 맵에 별이 떠오릅니다`));
+      item.append(token, labels);
+      seats.append(item);
+    }
     return seats;
   });
   const visibleRuns = state.runs.filter((run) => !run.hidden);
