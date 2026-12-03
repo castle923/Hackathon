@@ -292,14 +292,37 @@ class EngineTest(unittest.TestCase):
         self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
         tasks = [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
                            assignee=s, provider='claude')['task_id'] for s in (1, 2)]
-        for seat, task in zip((1, 2), tasks):
-            lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
-            self.call(seat, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact=str(seat)*64, sentences=one)
+        def build(art):
+            for seat, task in zip((1, 2), tasks):
+                lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
+                self.call(seat, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact=art+str(seat)*63, sentences=one)
+        build('a')
+        # Two builders: they review each other (1->2, 2->1) before main may integrate.
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        job = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertEqual(job['action_key'].split(':')[6], 'peer_review')
+        with self.assertRaises(PermissionError):
+            self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        # All reviewed: tasks reopen once so each builder improves from the comments, then main integrates.
+        again = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertEqual(again['action_key'].split(':')[6], 'claim')
+        self.assertIn('peer_review', again['instruction'])
+        self.assertTrue(any(r['kind'] == 'peer_review' for r in again['context']['references']))
+        build('b')
+        self.assertIn('room_main_put', self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'])
         self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
         self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
         self.assertEqual(self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[tasks[0]])['stage'], 'work')
         lease = self.call(1, 'builder', 'claude', 'claim', run_id=self.run, task_id=tasks[0])['lease']
         self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=tasks[0], lease=lease, artifact='e'*64, sentences=one)
+        # A new round reviews again before main integrates the rework.
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        build('f')
         self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='d'*64, evidence='main-review')
         result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
