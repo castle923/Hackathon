@@ -1,12 +1,14 @@
 """Supervise one locally configured CLI for one paired room role and run."""
 import argparse
 import json
+import re
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -158,9 +160,25 @@ def print_status(message):
     print(time.strftime('[%H:%M:%S] ') + message, file=sys.stderr, flush=True)
 
 
+# Text a CLI prints when its plan's usage window is used up (Claude "usage limit", Codex "rate limit", Gemini quota).
+LIMIT_PATTERN = re.compile(r'usage limit|limit reached|hit your limit|rate limit|quota|5-hour limit|resets at', re.IGNORECASE)
+
+
+def notify(message, url=None):
+    """Optional push to the host's phone: FLOWROOM_NOTIFY_URL (e.g. the host's own ntfy topic) gets the plain text."""
+    url = url if url is not None else os.environ.get('FLOWROOM_NOTIFY_URL', '')
+    if not url.startswith('https://'):
+        return False
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=message.encode('utf-8'), method='POST'), timeout=10):
+            return True
+    except OSError:
+        return False
+
+
 class Runner:
     def __init__(self, profile, run_id, argv, cwd, *, poll=3, timeout=900, retries=0, request=bridge.request,
-                 log=None):
+                 log=None, fallback_argv=None):
         if type(run_id) is not int or run_id < 1 or not isinstance(argv, list) or not argv or not all(isinstance(v, str) and v and '\0' not in v for v in argv):
             raise ValueError('실행 번호와 로컬 명령 목록을 확인하세요.')
         executable = Path(argv[0])
@@ -178,6 +196,27 @@ class Runner:
         self.log = log or (lambda message: None)
         self.reported = set()
         self.waiting_reported = False
+        self.fallback_argv = fallback_argv
+        self.log_offset = 0
+
+    def usage_limited(self):
+        """After a failed turn: switch to the lighter fallback CLI once the plan limit shows up in this turn's output."""
+        try:
+            with open(self.cli_log_path, encoding='utf-8', errors='replace') as handle:
+                handle.seek(self.log_offset)
+                tail = handle.read()[-8000:]
+        except OSError:
+            return False
+        if not LIMIT_PATTERN.search(tail):
+            return False
+        message = (f'Flowroom 실행 #{self.run_id}: {Path(self.argv[0]).stem} 사용량 한도에 도달했습니다. '
+                   'claude.ai 설정 > 사용량 > 제한 초기화에서 "무료로 초기화"를 눌러 주세요.')
+        if self.fallback_argv and self.argv != self.fallback_argv:
+            self.argv = self.fallback_argv
+            message += ' 그동안 가벼운 모델로 바꿔 계속 진행합니다.'
+        self.log(message)
+        notify(message)
+        return True
 
     def call(self, action, data):
         transport = {'trusted_lan': True} if self.credentials.get('trusted_lan') is True else {}
@@ -299,6 +338,7 @@ class Runner:
             cli_log = open(self.cli_log_path, 'a', encoding='utf-8', errors='replace')
             cli_log.write(f'\n===== {self.child_started} 실행 #{self.run_id} {key} =====\n')
             cli_log.flush()
+            self.log_offset = cli_log.tell()
             options['stdout'] = cli_log
             self.child = subprocess.Popen(self.argv, **options)
         except OSError:
@@ -340,11 +380,13 @@ class Runner:
                     self.state[key]['reason'] = 'no_progress'
                     save_state(self.state_path, self.state)
                     self.log(f'CLI 출력 기록: {self.cli_log_path}')
+                    self.usage_limited()
                 else:
                     self.mark(key, 'done', attempts)
             else:
                 self.mark(key, 'failed', attempts)
                 self.log(f'CLI 종료 코드 {self.child.returncode}. 출력 기록: {self.cli_log_path}')
+                self.usage_limited()
         except BaseException:
             if self.state[key]['phase'] in ('blocked', 'uncertain'):
                 raise
@@ -408,7 +450,8 @@ CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
 PER_RUN_ERRORS = (RuntimeError, ValueError, OSError)
 
 
-def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=bridge.request, log=None, rounds=None):
+def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=bridge.request, log=None, rounds=None,
+               fallback_argv=None):
     """Serve every open run for this role, so direct requests (one run per request) need no restart."""
     log = log or (lambda message: None)
     credentials = bridge.load_profile(profile)
@@ -459,7 +502,8 @@ def follow_all(profile, argv, cwd, *, poll=3, timeout=900, retries=0, request=br
                     try:
                         if runner is None:
                             runner = runners[run_id] = Runner(profile, run_id, argv, cwd, poll=poll, timeout=timeout,
-                                                              retries=retries, request=request, log=log)
+                                                              retries=retries, request=request, log=log,
+                                                              fallback_argv=fallback_argv)
                         data = runner.idle_next()
                     except PER_RUN_ERRORS as error:
                         if not is_transient(error):
@@ -498,13 +542,15 @@ def main():
     parser.add_argument('--poll', type=int, default=3)
     parser.add_argument('--timeout', type=int, default=900)
     parser.add_argument('--retry-interrupted', type=int, choices=(0, 1), default=0)
+    parser.add_argument('--fallback-argv-json', help='사용량 한도에 걸리면 대신 쓸 CLI 인자의 JSON 배열')
     args = parser.parse_args()
+    fallback = json.loads(args.fallback_argv_json) if args.fallback_argv_json else None
     if args.all_runs:
         follow_all(args.profile, json.loads(args.argv_json), args.cwd, poll=args.poll, timeout=args.timeout,
-                   retries=args.retry_interrupted, log=print_status)
+                   retries=args.retry_interrupted, log=print_status, fallback_argv=fallback)
         return
     Runner(args.profile, args.run_id, json.loads(args.argv_json), args.cwd, poll=args.poll,
-           timeout=args.timeout, retries=args.retry_interrupted, log=print_status).run()
+           timeout=args.timeout, retries=args.retry_interrupted, log=print_status, fallback_argv=fallback).run()
 
 
 if __name__ == '__main__':

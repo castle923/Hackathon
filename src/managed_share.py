@@ -50,6 +50,11 @@ def ngrok_executable():
     raise ValueError("Windows용 ngrok v3를 설치한 뒤 다시 실행하세요. https://ngrok.com/download/windows")
 
 
+# A free account without a claimed dev domain gets a random address built from the public IP; ngrok refuses it
+# as --url later (ERR_NGROK_313), so such an address is never pinned.
+EPHEMERAL = re.compile(r"https://[0-9a-f]{1,8}-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}-[0-9]{1,3}\.ngrok-free\.(?:dev|app)/?")
+
+
 def ngrok_command(executable, upstream, pinned, config_paths):
     options = [executable, "http", upstream, "--inspect=false", "--log=stdout",
                "--log-format=json", "--log-level=info"]
@@ -76,6 +81,9 @@ def read_agent_events(pipe, events, upstream):
             if not isinstance(record, dict) or record.get("msg") not in {"started tunnel", "started endpoint"}:
                 continue
             address = record.get("addr")
+            if isinstance(address, dict):
+                # ngrok 3.39+ logs the upstream as a parsed URL object instead of a string.
+                address = f"{address.get('Scheme')}://{address.get('Host')}{address.get('Path') or ''}"
             if isinstance(address, str) and address.removesuffix("/") == upstream:
                 try:
                     events.put(managed_origin(record.get("url")))
@@ -208,7 +216,7 @@ def run_share(executable, config_paths, pinned, pin_path, previous, token):
         if get_saved_origin()[0] != origin:
             raise ValueError("확인하는 동안 팀 주소가 변경되었습니다. 관리자 화면에서 확인하고 다시 실행하세요.")
         require_running(child, stopping)
-        if not pinned:
+        if not pinned and not EPHEMERAL.fullmatch(origin):
             write_file(pin_path, origin + "\n")
         require_running(child, stopping)
         print(f"고정 HTTPS 팀 주소\n{origin}", flush=True)
@@ -219,16 +227,20 @@ def run_share(executable, config_paths, pinned, pin_path, previous, token):
                 raise ValueError("Flowroom 로컬 서버가 종료되어 공유를 중지합니다.")
 
 
-def share_managed():
+def share_managed(replace=False):
     executable = ngrok_executable()
     pin_path = DB_PATH.parent / "managed-share.origin"
     pinned = managed_origin(pin_path.read_text(encoding="utf-8").strip()) if pin_path.is_file() else None
+    if pinned and EPHEMERAL.fullmatch(pinned):
+        pin_path.unlink()  # pinned by an older version; ngrok would refuse it
+        pinned = None
     previous = get_saved_origin()
     replacing = previous[0] is not None and previous[0] != pinned
     print("호스트의 ngrok 계정으로 고정 HTTPS 주소를 열고, 팀원은 브라우저와 초대 코드로 입장합니다.")
     if replacing:
         print("다른 팀 주소가 저장되어 있습니다. 고정 HTTPS가 확인되면 주소를 교체합니다.")
-        if input("팀 주소를 교체하려면 REPLACE를 입력하세요. ").strip() != "REPLACE":
+        # host_start --share ngrok is the host's standing choice, so it replaces without asking.
+        if not replace and input("팀 주소를 교체하려면 REPLACE를 입력하세요. ").strip() != "REPLACE":
             return
     if get_saved_origin() != previous:
         raise ValueError("확인하는 동안 팀 주소가 변경되었습니다. 다시 실행하세요.")
@@ -264,12 +276,15 @@ def share_managed():
 
 def main():
     print("Flowroom 고정 HTTPS 공유 · Windows 호스트", flush=True)
+    # host_start stops children with Ctrl+Break; treat it like Ctrl+C so the tunnel child is shut down too.
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     if os.name != "nt" or not ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_ulong * 1)(), 1):
         print("Windows 터미널 또는 managed-share.cmd에서 실행하세요.", file=sys.stderr)
         return 1
     try:
         with share_lock():
-            share_managed()
+            share_managed(replace="--replace" in sys.argv[1:])
     except (KeyboardInterrupt, EOFError):
         print("고정 HTTPS 공유를 종료했습니다.")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:

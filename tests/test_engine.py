@@ -7,6 +7,7 @@ from contextlib import closing
 import unittest
 from pathlib import Path
 
+import engine
 from engine import Engine
 
 
@@ -227,6 +228,20 @@ class EngineTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.call(4, 'main', 'gemini', 'decide', run_id=self.run, artifact='e'*64, refs=reviews, verdict='accepted', sentences=self.sentences)
 
+    def test_spec_starts_after_merge_window_with_fewer_than_four_requests(self):
+        base = time.time()
+        with patch('engine.time.time', return_value=base):
+            self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청 1')['run_id']
+            self.assertEqual(self.call(2, 'planner', 'gemini', 'start', topic='요청 2')['run_id'], self.run)
+            waiting = self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+            self.assertFalse(waiting['runnable'])
+            self.assertIn('모으는 중', waiting['instruction'])
+        # Two of four seats asked; once the window passes after the last request main writes the spec anyway.
+        with patch('engine.time.time', return_value=base + engine.MERGE_SECONDS + 1):
+            ready = self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+        self.assertTrue(ready['runnable'])
+        self.assertIn('명세로 병합', ready['instruction'])
+
     def test_direct_request_runs_without_other_seats_and_loops_on_main_review(self):
         one = ['확인했습니다.']
         # A single member's request goes straight to the main seat; no proposal gate.
@@ -251,7 +266,8 @@ class EngineTest(unittest.TestCase):
             self.call(3, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=True, sentences=one)
         self.assertEqual(self.call(2, 'tester', 'claude', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'test_report')
         report = self.call(2, 'tester', 'claude', 'test_report', run_id=self.run, artifact='c'*64, passed=False, sentences=one)['event_id']
-        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        # Builders-only rooms have no reviewer, so main may judge right away; reports that exist still bind it.
+        self.assertTrue(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
         review = self.call(1, 'reviewer', 'codex', 'post', run_id=self.run, kind='review', artifact='c'*64, verdict='block', refs=[report], sentences=one)['event_id']
         self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
         with self.assertRaises(RuntimeError):
@@ -269,6 +285,55 @@ class EngineTest(unittest.TestCase):
             self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[review], verdict='accepted', sentences=one)
         result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[report, review], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
+
+    def test_builders_only_run_is_judged_by_main_alone(self):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        tasks = [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
+                           assignee=s, provider='claude')['task_id'] for s in (1, 2)]
+        def build(art):
+            for seat, task in zip((1, 2), tasks):
+                lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
+                self.call(seat, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact=art+str(seat)*63, sentences=one)
+        build('a')
+        # Two builders: they review each other (1->2, 2->1) before main may integrate.
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
+        job = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertEqual(job['action_key'].split(':')[6], 'peer_review')
+        with self.assertRaises(PermissionError):
+            self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        # All reviewed: tasks reopen once so each builder improves from the comments, then main integrates.
+        again = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertEqual(again['action_key'].split(':')[6], 'claim')
+        self.assertIn('peer_review', again['instruction'])
+        self.assertTrue(any(r['kind'] == 'peer_review' for r in again['context']['references']))
+        build('b')
+        self.assertIn('room_main_put', self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'])
+        self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'decide')
+        self.assertEqual(self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[tasks[0]])['stage'], 'work')
+        lease = self.call(1, 'builder', 'claude', 'claim', run_id=self.run, task_id=tasks[0])['lease']
+        self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=tasks[0], lease=lease, artifact='e'*64, sentences=one)
+        # A new round reviews again before main integrates the rework.
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        build('f')
+        self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='d'*64, evidence='main-review')
+        result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[], verdict='accepted', sentences=one)
+        self.assertEqual(result['stage'], 'accepted')
+
+    def test_freeze_note_appears_only_after_the_freeze_time(self):
+        with patch('engine.FREEZE_AT', '17:00'):
+            day = time.mktime((2026, 12, 6, 16, 59, 0, 0, 0, -1))
+            self.assertEqual(engine.freeze_note(day), '')
+            self.assertIn('동결', engine.freeze_note(day + 120))
+        with patch('engine.FREEZE_AT', ''):
+            self.assertEqual(engine.freeze_note(day + 120), '')
 
     def test_direct_requests_from_two_members_run_side_by_side(self):
         first = self.call(1, 'planner', 'gemini', 'start', topic='하나', mode='direct')['run_id']

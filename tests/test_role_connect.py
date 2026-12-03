@@ -80,6 +80,23 @@ class RoleConnectTest(unittest.TestCase):
         self.assertIn('--skip-git-repo-check', codex)
         self.assertIn('mcp_servers.team_room.args=' + json.dumps(self.entry['args']), codex)
 
+    def test_builder_gets_opus_sub_agents_and_full_access_only_after_consent(self):
+        claude = role_connect.cli_argv('claude', Path('C:/bin/claude.exe'), 'builder', self.root / '.mcp.json', self.entry, self.root)
+        self.assertEqual(claude[claude.index('--model') + 1], role_connect.BUILDER_MODEL)
+        self.assertEqual(claude[claude.index('--permission-mode') + 1], 'acceptEdits')
+        self.assertIn('Agent', claude)
+        full = role_connect.cli_argv('claude', Path('C:/bin/claude.exe'), 'builder', self.root / '.mcp.json', self.entry, self.root, True)
+        self.assertEqual(full[full.index('--permission-mode') + 1], 'bypassPermissions')
+        codex = role_connect.cli_argv('codex', Path('C:/bin/codex.exe'), 'builder', self.root / 'c.toml', self.entry, self.root, True)
+        self.assertIn('sandbox_workspace_write.network_access=true', codex)
+        folder = self.root / 'consent'
+        self.assertFalse(role_connect.full_access_consent(folder, False, ask=lambda prompt: 'no'))
+        self.assertTrue(role_connect.full_access_consent(folder, False, ask=lambda prompt: 'AGREE'))
+        self.assertTrue(role_connect.full_access_consent(folder, False, ask=lambda prompt: 'no'))  # kept once given
+        _, entry = role_connect.prepare_role_dir(self.root / 'b', 'claude', self.python, 'p', 'builder')
+        self.assertEqual(entry['args'][-2:], ['--max-calls', str(role_connect.MAX_CALLS)])
+        self.assertIn('심사 기준', (self.root / 'b' / 'AGENTS.md').read_text(encoding='utf-8'))
+
     def test_saved_profile_reused_and_expired_one_repaired(self):
         profile = role_connect.profile_name(ORIGIN, 'claude', 'builder')
         self.assertFalse(role_connect.profile_works(ORIGIN, profile))

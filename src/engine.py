@@ -1,6 +1,7 @@
 import hashlib
 from contextlib import closing
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -10,6 +11,22 @@ from artifacts import Artifacts, safe_path, encode_files
 ACTIVITY_TTL = 90
 DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run before it must decide.
 MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
+FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after which main converges; '' turns it off.
+
+
+def freeze_note(now=None):
+    """Extra instruction for main once the submission freeze time has passed (hackathon deadline 17:30)."""
+    if not FREEZE_AT:
+        return ''
+    try:
+        hour, minute = (int(part) for part in FREEZE_AT.split(':'))
+    except ValueError:
+        return ''
+    local = time.localtime(now if now is not None else time.time())
+    if (local.tm_hour, local.tm_min) < (hour, minute):
+        return ''
+    return (f' 제출 동결 시각({FREEZE_AT})이 지났습니다. 새 기능을 배정하지 말고 통합·버그 수정·README 근거 정리만 하세요.'
+            ' 의도대로 작동하는 후보가 있으면 이번 라운드에 decide(accepted)하세요.')
 
 
 class Engine:
@@ -204,9 +221,15 @@ class Engine:
                 instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
                                'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
             elif not tasks:
-                action, instruction, discriminator = 'delegate', '명세를 연결된 Builder(sub agent)에게 겹치지 않는 경로로 배정하세요.', 'empty'
+                action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
+                                                                  '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
+            elif all(t['status'] == 'done' for t in tasks) and self._peer_pending(db, row):
+                instruction = 'Builder들이 서로의 결과물을 검토하고 있습니다. 검토와 개선 재제출이 끝나면 통합 차례가 옵니다.'
             elif all(t['status'] == 'done' for t in tasks):
-                action, instruction = 'candidate', 'room_candidate_build → room_verify → room_candidate 순서로 결과를 취합해 검토를 여세요.'
+                action, instruction = 'candidate', ('Builder 결과물(room_artifact_get)과 workspace/ 기준 구현을 비교해 좋은 부분만 골라 '
+                                                    '하나의 프로젝트로 통합하세요(통합은 sonnet-coder, 실행 확인은 opus-worker). '
+                                                    'builder-N/ 폴더 구조는 남기지 말고 최종 프로젝트 하나만 room_main_put(files)으로 올린 뒤 '
+                                                    '받은 artifact로 room_candidate를 제출하세요.' + freeze_note(now))
                 discriminator = hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
         elif active and direct and stage == 'review':
             current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind IN ('review','test_report')", (run,)) if json.loads(e['body']).get('round') == row['round']]
@@ -224,12 +247,16 @@ class Engine:
                     action, instruction = 'review', ('Builder 제출, Tester 시험 보고, 현재 후보를 취합해 명세와 다른 점을 정리하고 '
                                                      'review(approve 또는 block)로 main에게 보고하세요. refs에 test_report ID를 넣으세요.')
                     discriminator = str(max(e['id'] for e in reports))
-            elif coordinator and reviews:
-                action, instruction = 'decide', ('Tester·Reviewer 보고와 결과물을 요청 목표와 대조하세요. 일치하면 decide(accepted), '
-                                                 '다르면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.')
-                discriminator = str(max(e['id'] for e in current))
             elif coordinator:
-                instruction = 'Tester 시험 보고와 Reviewer 취합 보고를 기다리세요.'
+                action, instruction = 'decide', ('Builder들의 제출물과 내 하위 에이전트 결과를 room_artifact_get으로 받아 직접 실행·시험하고 '
+                                                 '요청 목표와 심사 기준(A~D)에 대조하세요. 일치하면 decide(accepted, refs=현재 라운드 보고 전부), '
+                                                 '허점이 있으면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.' + freeze_note(now))
+                discriminator = str(max((e['id'] for e in current), default=0))
+        elif active and direct and stage == 'work' and role == 'builder' and (peer := self._peer_job(db, row, seat, provider)):
+            action, discriminator = 'peer_review', str(peer['target'])
+            instruction = (f"상호 검토 차례입니다. 다른 Builder의 작업 {peer['target']} 결과물을 room_artifact_get(artifact={peer['artifact']})으로 받아 "
+                           f"직접 실행해 보고, 잘된 점과 고칠 점을 room_post(kind='peer_review', task_id={peer['target']}, sentences)로 남기세요. "
+                           '남의 파일은 고치지 않습니다.')
         elif active and direct and not (stage == 'work' and role == 'builder'):
             pass
         elif active and stage in ('proposal', 'rebuttal') and allowed_planner:
@@ -252,6 +279,9 @@ class Engine:
                 action = 'claim'
                 discriminator = str(last)
                 instruction = f"작업 {task_id}을 room_claim으로 획득한 뒤 반환된 lease를 보관하고 할당된 파일만 구현·제출하세요."
+                if direct and self._peer_state(db, run, row['round'])[0]:
+                    instruction += ' references의 peer_review 중 이 작업에 대한 의견을 반영해 개선한 뒤 다시 제출하세요.'
+
                 break
         elif active and stage == 'work' and coordinator and allowed_planner:
             tasks = list(db.execute('SELECT status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
@@ -303,17 +333,19 @@ class Engine:
                 discriminator += f':answer-{answered["answer_event"]}'
         key = f'{run}:{seat}:{role}:{provider}:{stage}:{row["round"]}:{action}:{task_id or ""}:{discriminator}' if action else None
         references = []
-        for e in db.execute("SELECT id,seat,role,provider,kind,body FROM events WHERE run_id=? AND kind IN ('start','input','proposal','rebuttal','spec','review','reply','test_report') ORDER BY id", (run,)):
+        for e in db.execute("SELECT id,seat,role,provider,kind,body FROM events WHERE run_id=? AND kind IN ('start','input','proposal','rebuttal','spec','review','reply','test_report','peer_review') ORDER BY id", (run,)):
             body = json.loads(e['body'])
             if e['kind'] in ('start', 'input', 'test_report') and not direct:
                 continue
-            if e['kind'] in ('review', 'reply', 'test_report') and body.get('round') != row['round']:
+            if e['kind'] in ('review', 'reply', 'test_report', 'peer_review') and body.get('round') != row['round']:
                 continue
             item = {'id':e['id'], 'seat':e['seat'], 'role':e['role'], 'provider':e['provider'], 'kind':e['kind'], 'verdict':body.get('verdict'), 'refs':body.get('refs', []), 'excerpt':(body.get('sentences') or [body.get('topic', '')])[0]}
             if e['kind'] in ('start', 'input'):
                 item['excerpt'] = body.get('topic', '')
             if e['kind'] == 'test_report':
                 item['passed'] = body.get('passed')
+            if e['kind'] == 'peer_review':
+                item['task_id'] = body.get('task_id')
             references.append(item)
         own_tasks = [dict(t) for t in db.execute("SELECT id,parent_id,title,paths,assignee,provider,status,expires,artifact FROM tasks WHERE run_id=? AND assignee=? AND provider=? ORDER BY id", (run, seat, provider))] if role == 'builder' else []
         for task in own_tasks:
@@ -328,7 +360,7 @@ class Engine:
                 'actor':{'seat':seat, 'role':role, 'provider':provider}, 'context':{'topic':row['topic'], 'stage':stage, 'round':row['round'], 'candidate':row['candidate'], 'prepared_candidate':prepared_candidate, 'base_artifact':row['base_artifact'], 'receipt':receipt, 'references':references, 'own_tasks':own_tasks, 'question':dict(pending) if pending else (dict(answered) if answered and answered['stage'] == stage and answered['round'] == row['round'] else None)}}
 
     def _event(self, db, run, seat, role, provider, kind, body):
-        allowed = {'start': {'topic'}, 'input': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences','round'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'cancel': set(), 'stop': set()}
+        allowed = {'start': {'topic'}, 'input': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences','round'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'peer_review': {'sentences','refs','task_id','round'}, 'peer_done': {'round'}, 'cancel': set(), 'stop': set()}
         payload = {k: v for k, v in body.items() if k in allowed.get(kind, set())}
         canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         if len(canonical.encode()) > 24000:
@@ -443,6 +475,11 @@ class Engine:
             elif kind == 'spec':
                 if not coordinator or row['stage'] != 'spec':
                     raise PermissionError('main 좌석만 종합안을 작성합니다.')
+            elif kind == 'peer_review':
+                job = self._peer_job(db, row, seat, provider) if role == 'builder' else None
+                if not direct or job is None or data.get('task_id') != job['target']:
+                    raise PermissionError('지금 맡은 상호 검토 대상에만 의견을 남길 수 있습니다.')
+                data = {**data, 'round': row['round']}
             elif kind in ('review', 'reply'):
                 if row['stage'] != 'review' or role != 'reviewer' or provider not in ('codex', 'claude') or db.execute('SELECT 1 FROM tasks WHERE run_id=? AND assignee=?', (run, seat)).fetchone() or data.get('artifact') != row['candidate']:
                     raise PermissionError('현재 후보의 독립 검토자만 참여할 수 있습니다.')
@@ -470,6 +507,12 @@ class Engine:
                 db.execute('UPDATE runs SET stage=? WHERE id=?', ('rebuttal' if kind == 'proposal' else 'spec', run))
             elif kind == 'spec':
                 db.execute("UPDATE runs SET stage='work' WHERE id=?", (run,))
+            elif kind == 'peer_review':
+                _, reviewed = self._peer_state(db, run, row['round'])
+                if {p['target'] for p in self._peer_plan(db, run)} <= reviewed:
+                    # Every builder was reviewed: reopen their tasks once so each improves from the comments.
+                    db.execute("UPDATE tasks SET status='pending',lease=NULL,expires=NULL WHERE run_id=? AND parent_id IS NULL", (run,))
+                    self._event(db, run, 0, 'main', 'claude', 'peer_done', {'round': row['round']})
             return {'event_id': eid}
         if action == 'delegate' and data.get('task_id') is not None:
             # Reassign a waiting task (including a sub-task), e.g. after its seat was revoked from the dashboard.
@@ -572,6 +615,8 @@ class Engine:
             tasks = list(db.execute('SELECT * FROM tasks WHERE run_id=?', (run,)))
             if not tasks or any(t['status'] != 'done' for t in tasks):
                 raise RuntimeError('모든 작업이 완료되어야 합니다.')
+            if direct and self._peer_pending(db, row):
+                raise RuntimeError('Builder 상호 검토와 개선 재제출이 먼저 끝나야 합니다.')
             if not direct and ({t['provider'] for t in tasks} != {'codex', 'claude'} or not any(t['parent_id'] is not None for t in tasks)):
                 raise RuntimeError('두 제공자와 하위 작업을 포함한 모든 작업이 완료되어야 합니다.')
             if row['round'] >= (DIRECT_ROUNDS if direct else 2) or artifact == row['candidate']:
@@ -584,8 +629,7 @@ class Engine:
                 raise PermissionError('첫 검토 후 중재자만 수정을 요청합니다.')
             current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not current:
-                    raise RuntimeError('시험 보고 또는 검토가 한 건 이상 필요합니다.')
+                pass  # builders-only runs: main may order rework from its own checks
             elif len([e for e in current if e['kind'] == 'review']) != 2 or len([e for e in current if e['kind'] == 'reply']) != 2:
                 raise RuntimeError('두 검토와 두 답변이 필요합니다.')
             ids = data.get('task_ids')
@@ -608,7 +652,7 @@ class Engine:
             refs = data.get('refs')
             current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
-                if not any(e['kind'] == 'review' for e in current) or not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
+                if not isinstance(refs, list) or any(type(x) is not int for x in refs) or len(set(refs)) != len(refs) or set(refs) != {e['id'] for e in current}:
                     raise RuntimeError('현재 라운드의 검토를 모두 참조해야 합니다.')
             elif len(current) != 4 or not isinstance(refs, list) or len(refs) != 4 or any(type(x) is not int for x in refs) or set(refs) != {e['id'] for e in current}:
                 raise RuntimeError('두 검토와 두 답변을 모두 참조해야 합니다.')
@@ -697,6 +741,38 @@ class Engine:
             for run, ids in orphaned.items():
                 self._event(db, run, 0, 'host', 'local', 'revoke', {'seat': seat, 'task_ids': sorted(ids)})
             db.commit()
+
+    @staticmethod
+    def _peer_plan(db, run):
+        """Each builder reviews the next builder's finished top-level task (1->2->...->N->1); needs two seats."""
+        tasks = [dict(t) for t in db.execute("SELECT id,assignee,provider,status,artifact FROM tasks WHERE run_id=? AND parent_id IS NULL ORDER BY assignee,id", (run,))]
+        if len({t['assignee'] for t in tasks}) < 2 or any(t['status'] != 'done' for t in tasks):
+            return []
+        return [{'seat': t['assignee'], 'provider': t['provider'], 'own': t['id'], 'target': tasks[(k + 1) % len(tasks)]['id'],
+                 'artifact': tasks[(k + 1) % len(tasks)]['artifact']} for k, t in enumerate(tasks)]
+
+    @staticmethod
+    def _peer_state(db, run, round_):
+        events = [(e['kind'], json.loads(e['body'])) for e in db.execute("SELECT kind,body FROM events WHERE run_id=? AND kind IN ('peer_review','peer_done')", (run,))]
+        done = any(kind == 'peer_done' and body.get('round') == round_ for kind, body in events)
+        reviewed = {body.get('task_id') for kind, body in events if kind == 'peer_review' and body.get('round') == round_}
+        return done, reviewed
+
+    def _peer_job(self, db, row, seat, provider):
+        """The peer review this builder still owes in the current round, if any."""
+        if row['workflow_version'] != 3 or row['stage'] != 'work':
+            return None
+        done, reviewed = self._peer_state(db, row['id'], row['round'])
+        if done:
+            return None
+        return next((p for p in self._peer_plan(db, row['id']) if p['seat'] == seat and p['provider'] == provider
+                     and p['target'] not in reviewed), None)
+
+    def _peer_pending(self, db, row):
+        if row['workflow_version'] != 3:
+            return False
+        done, _ = self._peer_state(db, row['id'], row['round'])
+        return not done and bool(self._peer_plan(db, row['id']))
 
     @staticmethod
     def _orphaned_tasks(db, run):

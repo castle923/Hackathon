@@ -197,17 +197,41 @@ HELP = {
     'artifact_put': 'builder: run_id, task_id, lease, files(상대경로: 텍스트 객체)로 산출물 스냅샷을 등록합니다.',
     'artifact_get': '참여자: run_id, artifact SHA-256으로 산출물 파일을 읽습니다.',
     'candidate_build': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini): run_id로 완료된 작업을 결합하고 후보 해시를 받습니다.',
+    'main_put': 'Main(직접 요청): run_id, files(상대경로: 텍스트 객체)로 Builder 결과를 통합한 최종 프로젝트 하나를 올리고 후보 해시를 받습니다.',
     'verify': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 후보를 검증합니다. Tester는 시험 단계에서 같은 run_id와 artifact로 기존 시험 증거를 확인합니다.',
 }
 
 
-def build_room_server(room_request, *, log_level="INFO"):
+# Hand-off actions stay open after the per-turn budget so a capped agent can still upload, submit or escalate;
+# upload must stay open too, or a capped agent could submit nothing and the turn would end without progress.
+ALWAYS_ALLOWED = ('artifact_put', 'submit', 'ask', 'activity', 'renew')
+# Status pings and lease renewals are housekeeping, not questions or work, so they do not use up the budget.
+UNCOUNTED = ('activity', 'renew')
+
+
+def call_budget(limit, refuse):
+    """Count one agent turn's tool calls; past the limit only hand-off actions run (shortcut: per MCP process = per CLI turn)."""
+    used = [0]
+
+    def spend(action):
+        if action in UNCOUNTED:
+            return
+        used[0] += 1
+        if limit and used[0] > limit and action not in ALWAYS_ALLOWED:
+            refuse(f'이번 차례의 MCP 호출 한도 {limit}회를 넘었습니다. 지금까지의 결과를 room_artifact_put → room_submit으로 '
+                   '제출하거나 room_ask로 Main에게 막힌 내용을 넘기세요.')
+    return spend
+
+
+def build_room_server(room_request, *, log_level="INFO", spend=None):
     from mcp.server.mcpserver import MCPServer
     from mcp.types import ToolAnnotations
+    spend = spend or (lambda action: None)
     server = MCPServer('team-room', log_level=log_level, instructions='연결된 프로필의 역할로만 작업합니다. 역할별 토큰은 해당 역할 세션에서만 사용하세요. 실제 작업 상태가 바뀌거나 계속될 때 room_activity로 thinking/working/waiting만 보고하고, 작업 종료나 대기 때 상태를 갱신하세요. 활동은 90초 후 만료되며 추론 내용은 보내지 않습니다.')
     @server.tool(name='room_wait', description='대화·작업이 바뀔 때까지 최대 20초 대기합니다. data에 after와 선택적 run_id를 넣고, 받은 next_cursor부터 이어가세요.', structured_output=True,
                  annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def wait_for_event(data: dict) -> dict[str, Any]:
+        spend('wait')
         end = time.monotonic() + 20
         while True:
             value = room_request('read', data)
@@ -219,14 +243,18 @@ def build_room_server(room_request, *, log_level="INFO"):
         def make_tool(name):
             def tool(data: dict) -> dict[str, Any]:
                 """요청 필드를 data 객체로 전달합니다."""
+                spend(name)
                 return room_request(name, data)
             return tool
         server.tool(name='room_' + action, description=description, structured_output=True, annotations=ToolAnnotations(readOnlyHint=action in ('read', 'next', 'artifact_get'), destructiveHint=action == 'cancel'))(make_tool(action))
     return server
 
 
-def serve(profile):
+def serve(profile, max_calls=0):
     from mcp.server.mcpserver.exceptions import ToolError
+
+    def refuse(message):
+        raise ToolError(message)
 
     credentials = load_profile(profile)
 
@@ -237,7 +265,7 @@ def serve(profile):
         except (RuntimeError, ValueError) as error:
             raise ToolError(str(error)) from None
 
-    build_room_server(room_request).run(transport='stdio')
+    build_room_server(room_request, spend=call_budget(max_calls, refuse)).run(transport='stdio')
 
 
 def main():
@@ -250,6 +278,7 @@ def main():
     pair.add_argument('--profile', default=os.environ.get('TEAM_ROOM_PROFILE', 'default'))
     run = sub.add_parser('serve')
     run.add_argument('--profile', default=os.environ.get('TEAM_ROOM_PROFILE', 'default'))
+    run.add_argument('--max-calls', type=int, default=0, help='한 차례(CLI 실행 1회)의 MCP 호출 한도, 0이면 제한 없음')
     config = sub.add_parser('config', help='현재 설치 경로를 사용하는 클라이언트 MCP 설정을 출력합니다.')
     config.add_argument('--client', choices=['antigravity','codex','claude'], required=True)
     config.add_argument('--profile', required=True)
@@ -278,7 +307,7 @@ def main():
         save_profile(profile, url, token, trusted_lan=args.trusted_lan)
         print('연결 완료. 이 프로필은 발급받은 역할의 세션에서만 사용하세요.', file=sys.stderr)
     else:
-        serve(profile)
+        serve(profile, max(0, getattr(args, 'max_calls', 0)))
 
 
 if __name__ == '__main__':

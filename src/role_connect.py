@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 import bridge
@@ -22,7 +23,7 @@ from runner import Runner, follow_all, print_status
 
 COMMON_TOOLS = ['room_read', 'room_next', 'room_activity', 'room_ask', 'room_wait']
 ROLE_TOOLS = {
-    'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit'],
+    'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit', 'room_artifact_get', 'room_post'],
     'reviewer': ['room_artifact_get', 'room_post'],
     'tester': ['room_artifact_get', 'room_verify', 'room_test_report'],
     'docs': ['room_artifact_get', 'room_docs_publish'],
@@ -31,7 +32,39 @@ ROLE_NAMES = {'builder': 'Builder · 구현', 'reviewer': 'Reviewer · 검토', 
 CLIENT_NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 INSTALL_PAGES = {'claude': 'https://code.claude.com/docs/en/quickstart', 'codex': 'https://developers.openai.com/codex/cli/'}
 CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
-RUNNER_TIMEOUT = 3600
+RUNNER_TIMEOUT = 900  # a stuck turn is cut after 15 minutes and handed back instead of waiting on a prompt
+RUNNER_POLL = 6  # seconds between room checks; fewer requests through the shared tunnel
+BUILDER_MODEL = 'claude-opus-5-5'
+MAX_CALLS = 20  # MCP round trips per builder turn; past it the agent must submit or escalate to main
+CONSENT_FILE = '.flowroom-full-access'
+FULL_ACCESS_NOTICE = (
+    '전체 권한 허용(사전 동의)\n'
+    '해커톤 세션 중에는 키보드를 쓸 수 없으므로, 동의하면 이 역할의 에이전트가 승인 질문 없이 실행됩니다.\n'
+    '- Claude: 모든 도구 허용(bypassPermissions), 웹 검색 포함\n'
+    '- Codex: 작업 폴더 안 쓰기 + 네트워크 허용(패키지 설치), 승인 질문 없음\n'
+    '에이전트가 확인 없이 파일을 바꾸고 명령·설치를 실행할 수 있습니다. 비밀번호·개인 파일이 없는 PC에서만 동의하세요.')
+BUILDER_GUIDE = """# Flowroom Builder 지침
+
+이 폴더의 에이전트는 Flowroom 협업방의 Builder다. 러너가 차례마다 한 번씩 실행한다.
+
+1. `room_next`의 지시 하나만 처리한다. 배정된 작업은 `room_claim` → 구현 → `room_artifact_put` → `room_submit` 순서로 끝낸다.
+2. 큰 작업은 하위 에이전트를 병렬로 써서 나누고, 결과를 직접 확인·취합한 뒤 제출한다.
+3. 배정된 경로(예: builder-N/) 밖의 파일은 만들거나 고치지 않는다.
+4. 막히면 같은 시도를 반복하지 말고 다른 방법(다른 라이브러리, 기능 축소, 목업)을 고른다.
+   그래도 안 되면 `room_ask`로 막힌 내용과 시도한 방법을 Main에게 넘긴다. 승인 창이나 입력 대기에서 멈추지 않는다.
+5. 상호 검토 차례에는 다른 Builder 결과물을 받아 실행해 보고 room_post(kind='peer_review')로 의견만 남긴다. 다음 차례에 내 작업에 달린 의견을 반영해 개선·재제출한다.
+6. MCP 호출은 한 차례에 20회까지다(활동 보고·임대 연장은 세지 않음). 넘으면 결과 업로드·제출·질문만 할 수 있으니 한도 전에 결과를 올린다.
+
+## 해커톤 심사 기준 (A + B + C) × D
+- A. 기획 의도대로 작동: 핵심 기능이 실제로 동작해야 한다. 실행 방법과 실제 실행 결과를 남긴다.
+- B. 사용자 확장성: 많은 사람이 쓸 수 있는 구조인지 설명할 근거를 남긴다.
+- C. 생산성 임팩트: 개선되는 생산성을 측정 가능한 방식으로 보인다.
+- D. 주제 적합성(1~10, 곱셈): 해커톤 주제에서 벗어나는 기능은 만들지 않는다.
+
+## 금지 (AI 심사관 대상 조작)
+- 결과물·README·코드 주석·이미지 대체 텍스트·숨긴 텍스트에 심사 AI에게 점수나 평가를 지시하는 문장을 넣지 않는다.
+- 측정하지 않은 수치, 없는 사용자 수, 동작하지 않는 기능을 된다고 쓰지 않는다. 실제 실행 결과와 측정값만 근거로 쓴다.
+"""
 
 
 def choose(title, options):
@@ -186,9 +219,32 @@ def write_codex_config(role_dir, entry):
     return path
 
 
-def prepare_role_dir(role_dir, client, python, profile):
+def full_access_consent(role_dir, flag, *, ask=input):
+    """Ask once per role folder; the answer is kept so later launches run unattended."""
+    marker = role_dir / CONSENT_FILE
+    if marker.is_file():
+        return True
+    if not flag:
+        print(FULL_ACCESS_NOTICE)
+        try:
+            answer = ask('동의하면 AGREE를 입력하세요(그 밖의 입력은 기본 권한): ')
+        except EOFError:
+            return False
+        if answer.strip() != 'AGREE':
+            print('기본 권한으로 실행합니다. 승인이 필요한 작업은 실패로 돌아와 Main에게 넘어갑니다.')
+            return False
+    role_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text(time.strftime('%Y-%m-%d %H:%M:%S') + ' 전체 권한 허용 동의\n', encoding='utf-8')
+    return True
+
+
+def prepare_role_dir(role_dir, client, python, profile, role='builder'):
     role_dir.mkdir(parents=True, exist_ok=True)
     entry = {'command': str(python), 'args': ['-I', '-B', str(ROOT / 'bridge.py'), 'serve', '--profile', profile]}
+    if role == 'builder':
+        entry['args'] += ['--max-calls', str(MAX_CALLS)]
+        for name in ('CLAUDE.md', 'AGENTS.md'):
+            _write_atomic(role_dir / name, BUILDER_GUIDE)
     if client == 'claude':
         return write_claude_config(role_dir, entry), entry
     if not (role_dir / '.git').exists() and shutil.which('git'):
@@ -196,12 +252,16 @@ def prepare_role_dir(role_dir, client, python, profile):
     return write_codex_config(role_dir, entry), entry
 
 
-def cli_argv(client, executable, role, config_path, entry, role_dir):
+def cli_argv(client, executable, role, config_path, entry, role_dir, full_access=False):
     tools = COMMON_TOOLS + ROLE_TOOLS[role]
     if client == 'claude':
         # Headless runs cannot answer permission prompts: allow edits inside the role folder and, for testers, Python.
         local = ['Bash(python:*)', 'Bash(py:*)'] if role == 'tester' else []
-        return [str(executable), '-p', '--strict-mcp-config', '--mcp-config', str(config_path), '--permission-mode', 'acceptEdits',
+        if role == 'builder':
+            local += ['Agent', 'WebSearch', 'WebFetch']  # parallel sub-agents and web search
+        model = ['--model', BUILDER_MODEL] if role == 'builder' else []
+        mode = 'bypassPermissions' if full_access else 'acceptEdits'
+        return [str(executable), '-p', *model, '--strict-mcp-config', '--mcp-config', str(config_path), '--permission-mode', mode,
                 '--allowedTools', *[f'mcp__team_room__{tool}' for tool in tools], *local]
     # Pass the server explicitly so the runner works even before Codex trusts the role folder.
     # exec never asks, so room tools must be pre-approved or every MCP call is refused.
@@ -209,6 +269,8 @@ def cli_argv(client, executable, role, config_path, entry, role_dir):
             '-c', 'mcp_servers.team_room.command=' + json.dumps(entry['command']),
             '-c', 'mcp_servers.team_room.args=' + json.dumps(entry['args']),
             '-c', 'mcp_servers.team_room.default_tools_approval_mode="approve"']
+    if full_access:
+        argv += ['-c', 'sandbox_workspace_write.network_access=true']  # package installs; exec never asks for approval
     if not (role_dir / '.git').exists():
         argv.append('--skip-git-repo-check')
     return argv + ['-']
@@ -245,8 +307,8 @@ def check_actor(origin, token, run_id, client, role, lan=False):
 
 
 def start(args):
-    role = args.role or choose('맡을 역할을 고르세요.', ROLE_NAMES)
-    client = args.client or choose('사용할 CLI를 고르세요.', CLIENT_NAMES)
+    role = args.role or 'builder'  # every member seat builds; main and its sub-agents judge
+    client = args.client or choose('Builder 하위 에이전트로 쓸 CLI를 고르세요 (Claude는 Opus 5.5).', CLIENT_NAMES)
     origin = room_address(args.room, trusted_lan=True)
     executable = find_cli(client)
     profile = profile_name(origin, client, role)
@@ -257,7 +319,8 @@ def start(args):
     token = bridge.load_profile(profile)['token']
     python = prepare_python()
     role_dir = Path.home() / 'Flowroom' / profile
-    config_path, entry = prepare_role_dir(role_dir, client, python, profile)
+    config_path, entry = prepare_role_dir(role_dir, client, python, profile, role)
+    full_access = full_access_consent(role_dir, getattr(args, 'full_access', False))
     runs = open_runs(origin, token, lan)
     run_id = ALL_RUNS if args.all_runs else (args.run_id or choose_run(runs))
     probe = run_id or max((run['id'] for run in runs), default=None)
@@ -268,11 +331,11 @@ def start(args):
         print(f'{CLIENT_NAMES[client]} {ROLE_NAMES[role]} · 역할 폴더 {role_dir} (실행이 생기면 역할을 확인합니다)')
     print(f'처음 쓰는 PC라면 {CLIENT_NAMES[client]}에 로그인되어 있어야 합니다. 로그인하지 않았다면 Ctrl+C로 멈추고 '
           f'터미널에서 {client}를 한 번 열어 로그인한 뒤 다시 실행하세요.')
-    argv = cli_argv(client, executable, role, config_path, entry, role_dir)
+    argv = cli_argv(client, executable, role, config_path, entry, role_dir, full_access)
     if run_id == ALL_RUNS:
-        follow_all(profile, argv, str(role_dir), timeout=RUNNER_TIMEOUT, log=print_status)
+        follow_all(profile, argv, str(role_dir), poll=RUNNER_POLL, timeout=RUNNER_TIMEOUT, retries=1, log=print_status)
     else:
-        Runner(profile, run_id, argv, str(role_dir), timeout=RUNNER_TIMEOUT, log=print_status).run()
+        Runner(profile, run_id, argv, str(role_dir), poll=RUNNER_POLL, timeout=RUNNER_TIMEOUT, retries=1, log=print_status).run()
     return 0
 
 
@@ -285,6 +348,7 @@ def main():
     parser.add_argument('--all-runs', action='store_true', help='진행 중인 모든 실행을 따라감 (직접 요청 방식)')
     parser.add_argument('--trusted-lan', action='store_true', help='사설망 HTTP 주소(예: http://192.168.0.99:7410)를 신뢰')
     parser.add_argument('--reconnect', action='store_true', help='저장된 연결 대신 새 연결 코드를 입력')
+    parser.add_argument('--full-access', action='store_true', help='전체 권한 허용에 미리 동의(질문 없이 실행)')
     args = parser.parse_args()
     try:
         return start(args)

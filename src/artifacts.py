@@ -172,6 +172,16 @@ class Artifacts:
                 allowed = seat == 4 and provider == "gemini" and (role == "main" or (role == "planner" and row["workflow_version"] == 2))
             if not allowed or row[0] not in ("work","review"):
                 raise PermissionError("구현·검토 단계의 중재자 기능입니다.")
+            if action == "main_put":
+                # Direct runs: main uploads the one integrated project that becomes the result; builder folders stay inputs.
+                if row["workflow_version"] != 3 or row[0] != "work":
+                    raise PermissionError("직접 요청 실행의 통합 단계에서만 Main 통합본을 올릴 수 있습니다.")
+                if any(t["status"] != "done" for t in db.execute("SELECT status FROM tasks WHERE run_id=?", (run,))):
+                    raise RuntimeError("모든 빌더 제출이 먼저 필요합니다.")
+                files = data.get("files")
+                digest, _ = encode_files(files)
+                self.store(db, run, 0, files)
+                return {"artifact": digest, "paths": sorted(files)}
             if action == "candidate_build":
                 files = self.candidate_files(db,run)
                 if row["workflow_version"] == 2:
@@ -203,10 +213,11 @@ class Artifacts:
                 self.snapshot(db,run,digest,data.get("task_id"))
             elif action in ("candidate","decide"):
                 self.snapshot(db,run,digest,0)
-                if action == "candidate" and digest != encode_files(self.candidate_files(db,run))[0]:
+                version = db.execute("SELECT workflow_version FROM runs WHERE id=?", (run,)).fetchone()
+                # Direct runs take main's own integrated upload (main_put); other runs must use the merged builder tree.
+                if action == "candidate" and not (version and version[0] == 3) and digest != encode_files(self.candidate_files(db,run))[0]:
                     raise RuntimeError("최신 통합 후보가 아닙니다.")
                 result = db.execute("SELECT * FROM receipts WHERE run_id=? AND artifact=?", (run,digest)).fetchone()
-                version = db.execute("SELECT workflow_version FROM runs WHERE id=?", (run,)).fetchone()
                 if version and version[0] == 3:
                     # direct runs: main's final review is the acceptance gate; a receipt is attached only if one exists.
                     if action == "candidate":

@@ -14,6 +14,7 @@ const kindNames = {
   claim: "작업 시작", renew: "작업 갱신", submit: "구현 결과", candidate: "통합 후보",
   review: "독립 검토", reply: "검토 답변", revise: "수정 요청", decide: "최종 결정", stop: "중단", cancel: "취소",
   ask: "운영자에게 질문", answer: "운영자 답변", test_report: "테스터 검증 보고", docs_publish: "인수 문서 발행",
+  input: "요청 병합", peer_review: "빌더 상호 검토", peer_done: "상호 검토 완료 · 개선 시작",
 };
 const verdicts = { approve: "동의", block: "차단 의견", accepted: "채택", blocked: "차단" };
 const errors = {
