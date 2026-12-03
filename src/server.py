@@ -503,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "runner_presence":
                 run = data.get("run_id")
                 state = data.get("state")
-                if type(run) is not int or run < 1 or state not in ("idle", "running", "stopping", "error"):
+                if type(run) is not int or run < 1 or state not in ("idle", "running", "stopping", "error", "limited"):
                     raise ValueError("러너 실행 번호와 상태를 확인하세요.")
                 with closing(sqlite3.connect(self.server.db_path)) as db, db:
                     if not db.execute("SELECT 1 FROM runs WHERE id=?", (run,)).fetchone():

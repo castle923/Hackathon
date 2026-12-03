@@ -16,6 +16,8 @@ FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after w
 DECIDE_BY = os.environ.get('FLOWROOM_DECIDE_BY', '16:45')  # local HH:MM after which main must close with what it has; '' turns it off.
 PEER_UNTIL = os.environ.get('FLOWROOM_PEER_UNTIL', '16:00')  # local HH:MM after which builders skip peer review; '' keeps it all day.
 PEER_WAIT_SECONDS = 20 * 60  # peer review is dropped if it is not finished this long after the last builder submitted.
+BUILDER_WAIT_SECONDS = int(os.environ.get('FLOWROOM_BUILDER_WAIT_MINUTES', '40') or 0) * 60  # after a round's first submission main stops waiting for the rest; 0 waits for all
+LIMIT_SEEN_SECONDS = 120  # a runner that reported a plan limit this recently is treated as out of service
 EVENT_DATE = os.environ.get('FLOWROOM_EVENT_DATE', '')  # YYYY-MM-DD: the clock rules above apply only that day; '' applies them every day.
 
 
@@ -44,6 +46,23 @@ def decide_note(now=None):
         return ''
     return (f' 판정 마감({DECIDE_BY})이 지났습니다. 새 작업을 배정하거나 revise하지 말고 지금까지의 결과(제출된 Builder 결과물과 workspace/)로 '
             '바로 통합 후보를 내고 decide하세요. 의도대로 작동하면 accepted, 아니면 blocked로 끝내도 대시보드에서 마지막 후보를 받을 수 있습니다.')
+
+
+def waited_out(db, run, now=None):
+    """In a direct run, some builders submitted this round but the rest are still out after BUILDER_WAIT_SECONDS.
+    Main then integrates without them, so one stalled seat (plan limit, sleeping laptop, lost network) cannot hold the run."""
+    if not BUILDER_WAIT_SECONDS:
+        return False
+    row = db.execute('SELECT workflow_version,stage FROM runs WHERE id=?', (run,)).fetchone()
+    if not row or row[0] != 3 or row[1] != 'work':
+        return False
+    statuses = [r[0] for r in db.execute('SELECT status FROM tasks WHERE run_id=?', (run,))]
+    if not statuses or all(s == 'done' for s in statuses):
+        return False
+    since = db.execute("SELECT COALESCE(MAX(id),0) FROM events WHERE run_id=? AND kind IN ('spec','revise','peer_done')", (run,)).fetchone()[0]
+    first = db.execute("SELECT MIN(created_at) FROM events WHERE run_id=? AND kind='submit' AND id>?", (run, since)).fetchone()[0]
+    now = time.time() if now is None else now
+    return first is not None and now - first >= BUILDER_WAIT_SECONDS
 
 
 def freeze_note(now=None):
@@ -241,11 +260,19 @@ class Engine:
         elif active and direct and stage == 'work' and coordinator:
             tasks = list(db.execute('SELECT id,status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
             orphaned = self._orphaned_tasks(db, run)
+            limited = [i for i in self._limited_tasks(db, run, now) if i not in orphaned]
             due = decision_due(now)
-            if orphaned and not due:
-                action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, orphaned))
-                instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
-                               'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
+            waited = waited_out(db, run, now)
+            if (orphaned or limited) and not due and not waited:
+                stalled = sorted(orphaned + limited)
+                action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, stalled))
+                reasons = []
+                if orphaned:
+                    reasons.append(f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}')
+                if limited:
+                    reasons.append(f'사용량 한도에 걸린 Builder의 작업 {", ".join("#" + str(i) for i in limited)}')
+                instruction = (' / '.join(reasons) + '을 room_delegate(run_id, request_id, task_id, assignee, provider)로 '
+                               '한도에 걸리지 않은 다른 Builder에게 다시 배정하세요. 맡길 Builder가 없으면 배정하지 말고 기다리세요.')
             elif not tasks and due:
                 action, instruction, discriminator = 'candidate', ('판정 마감이 지나 Builder에게 배정하지 않습니다. 하위 에이전트로 workspace/에서 '
                                                                    '명세의 핵심 기능만 구현·실행 확인한 뒤 room_main_put(files)으로 올리고 room_candidate를 제출하세요.'
@@ -255,18 +282,19 @@ class Engine:
                                                                   '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
             elif all(t['status'] == 'done' for t in tasks) and self._peer_pending(db, row, now):
                 instruction = 'Builder들이 서로의 결과물을 검토하고 있습니다. 검토와 개선 재제출이 끝나면 통합 차례가 옵니다.'
-            elif all(t['status'] == 'done' for t in tasks) or due:
+            elif all(t['status'] == 'done' for t in tasks) or due or waited:
                 action, instruction = 'candidate', ('Builder 결과물(room_artifact_get)과 workspace/ 기준 구현을 비교해 좋은 부분만 골라 '
                                                     '하나의 프로젝트로 통합하세요(통합은 sonnet-coder, 실행 확인은 opus-worker). '
                                                     'builder-N/ 폴더 구조는 남기지 말고 최종 프로젝트 하나만 room_main_put(files)으로 올린 뒤 '
                                                     '받은 artifact로 room_candidate를 제출하세요.' + freeze_note(now) + decide_note(now))
-                if due and not all(t['status'] == 'done' for t in tasks):
-                    instruction += ' 아직 제출하지 않은 Builder는 기다리지 마세요.'
+                if (due or waited) and not all(t['status'] == 'done' for t in tasks):
+                    pending = ', '.join('#' + str(t['id']) for t in tasks if t['status'] != 'done')
+                    instruction += f' 아직 제출하지 않은 작업({pending})은 기다리지 말고 제출된 결과와 workspace/ 기준 구현으로 통합하세요.'
                 if row['round'] == 0 and not self._peer_state(db, run, 0)[0] and db.execute(
                         "SELECT 1 FROM events WHERE run_id=? AND kind='peer_review'", (run,)).fetchone():
                     # Peer review was cut short: builders never got to apply it, so main uses it while integrating.
                     instruction += ' 상호 검토가 끝나지 못했습니다. references의 peer_review 의견을 통합에 반영하세요.'
-                discriminator = ('due-' if due else '') + hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
+                discriminator = ('due-' if due else 'waited-' if waited and not all(t['status'] == 'done' for t in tasks) else '') + hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
         elif active and direct and stage == 'review':
             current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind IN ('review','test_report')", (run,)) if json.loads(e['body']).get('round') == row['round']]
             reviews = [e for e in current if e['kind'] == 'review']
@@ -652,7 +680,7 @@ class Engine:
                 raise ValueError('서버 검증 증거가 필요합니다.')
             tasks = list(db.execute('SELECT * FROM tasks WHERE run_id=?', (run,)))
             due = direct and decision_due()
-            if not due and (not tasks or any(t['status'] != 'done' for t in tasks)):
+            if not due and (not tasks or (any(t['status'] != 'done' for t in tasks) and not waited_out(db, run))):
                 raise RuntimeError('모든 작업이 완료되어야 합니다.')
             if direct and self._peer_pending(db, row):
                 raise RuntimeError('Builder 상호 검토와 개선 재제출이 먼저 끝나야 합니다.')
@@ -820,6 +848,21 @@ class Engine:
         _, reviewed = self._peer_state(db, row['id'], row['round'])
         return next((p for p in self._peer_plan(db, row['id']) if p['seat'] == seat and p['provider'] == provider
                      and p['target'] not in reviewed), None)
+
+    @staticmethod
+    def _limited_tasks(db, run, now=None):
+        """Waiting tasks whose builder runner keeps reporting a plan usage limit (runner_presence state 'limited')."""
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runner_presence'").fetchone():
+            return []  # the table belongs to the HTTP server; a bare engine has no runners
+        now = time.time() if now is None else now
+        limited = {(r[0], r[1]) for r in db.execute(
+            "SELECT seat,provider FROM runner_presence WHERE run_id=? AND role='builder' AND state='limited' AND last_seen>?",
+            (run, now - LIMIT_SEEN_SECONDS))}
+        if not limited:
+            return []
+        return [t['id'] for t in db.execute('SELECT id,assignee,provider,status,expires FROM tasks WHERE run_id=? ORDER BY id', (run,))
+                if (t['assignee'], t['provider']) in limited
+                and (t['status'] == 'pending' or (t['status'] == 'claimed' and (t['expires'] or 0) <= now))]
 
     @staticmethod
     def _orphaned_tasks(db, run):
