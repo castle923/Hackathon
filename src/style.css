@@ -632,6 +632,14 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
   #agent-map:not([data-motion-enabled=false]) .task-star.is-entering .task-point {
     animation: task-star-arrival 280ms ease-out calc(var(--task-star-delay, 0ms) + 220ms) both;
   }
+  /* Recalled when the run ends: the star fades, then its branch retracts into the seat. */
+  #agent-map:not([data-motion-enabled=false]) .task-star.is-leaving .task-point {
+    animation: task-star-arrival 220ms ease-in reverse both;
+  }
+  #agent-map:not([data-motion-enabled=false]) .task-star.is-leaving .task-link {
+    stroke-dasharray: 1 1;
+    animation: task-link-draw 460ms ease-in 160ms reverse both;
+  }
 }
 @keyframes task-link-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes task-star-arrival { from { opacity: 0; } to { opacity: 1; } }
