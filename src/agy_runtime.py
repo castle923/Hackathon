@@ -262,6 +262,13 @@ def _is_flowroom_entry(existing, arguments):
     )
 
 
+def _is_flowroom_bridge(existing, arguments):
+    """Our bridge entry for any profile: the global app config keeps one, so a newer room may take it over."""
+    if not isinstance(existing, dict) or not isinstance(existing.get('args'), list) or len(existing['args']) != len(arguments):
+        return False
+    return _is_flowroom_entry({**existing, 'args': existing['args'][:-1] + arguments[-1:]}, arguments)
+
+
 GEMINI_GUIDE = """# Flowroom 팀원 작업공간 (Gemini · Antigravity)
 
 이 작업공간의 Gemini는 Flowroom 협업방의 **주제 전달 담당**이다. 구현은 Main과 Builder(Claude·Codex)가 한다.
@@ -305,10 +312,10 @@ def configure_app(python: Path, profile: str, home: Path | None = None) -> Path:
         raise ValueError('Python 실행 파일의 절대 경로를 확인하세요.')
     config_dir = (home or Path.home()) / '.gemini' / 'config'
     config_dir.mkdir(parents=True, exist_ok=True)
-    return _merge_team_room(config_dir / 'mcp_config.json', python, profile)
+    return _merge_team_room(config_dir / 'mcp_config.json', python, profile, any_profile=True)
 
 
-def _merge_team_room(path: Path, python: Path, profile: str) -> Path:
+def _merge_team_room(path: Path, python: Path, profile: str, any_profile: bool = False) -> Path:
     config_dir = path.parent
     original = _read_config(path)
     try:
@@ -325,7 +332,8 @@ def _merge_team_room(path: Path, python: Path, profile: str) -> Path:
 
     arguments = ['-I', '-B', str(PROJECT_DIR / 'bridge.py'), 'serve', '--profile', profile]
     existing = servers.get('team_room', {})
-    if 'team_room' in servers and not _is_flowroom_entry(existing, arguments):
+    ours = _is_flowroom_bridge if any_profile else _is_flowroom_entry
+    if 'team_room' in servers and not ours(existing, arguments):
         raise ValueError(f'기존 team_room MCP 설정이 현재 Flowroom 프로필과 다릅니다. {path}')
     same_command = existing.get('command') == str(python) and existing.get('args') == arguments
     servers['team_room'] = {**existing, 'command': str(python), 'args': arguments}

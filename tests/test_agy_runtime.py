@@ -128,6 +128,15 @@ class AntigravityRuntimeTests(unittest.TestCase):
             self.assertIsNone(runtime.write_guide(Path(folder)))
             self.assertEqual(path.read_text(encoding='utf-8'), '내 메모')
 
+    def test_desktop_app_config_moves_to_a_new_room_profile(self):
+        with tempfile.TemporaryDirectory() as home:
+            python = Path(sys.executable).resolve()
+            with patch.object(runtime, 'profile_path'):
+                path = runtime.configure_app(python, 'agy-planner-old', Path(home))
+                runtime.configure_app(python, 'agy-planner-new', Path(home))
+            args = json.loads(path.read_text(encoding='utf-8'))['mcpServers']['team_room']['args']
+            self.assertEqual(args[-1], 'agy-planner-new')
+
     def test_desktop_app_gets_team_room_in_global_config(self):
         home = self.workspace / 'home'
         path = home / '.gemini' / 'config' / 'mcp_config.json'
