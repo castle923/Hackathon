@@ -120,6 +120,14 @@ class AntigravityRuntimeTests(unittest.TestCase):
         self.assertIn('--require-virtualenv', commands[2])
         self.assertEqual(commands[2][-2:], ['-r', str(runtime.PROJECT_DIR / 'requirements.txt')])
 
+    def test_workspace_guide_is_written_once_and_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = runtime.write_guide(Path(folder))
+            self.assertIn('room_start', path.read_text(encoding='utf-8'))
+            path.write_text('내 메모', encoding='utf-8')
+            self.assertIsNone(runtime.write_guide(Path(folder)))
+            self.assertEqual(path.read_text(encoding='utf-8'), '내 메모')
+
     def test_desktop_app_gets_team_room_in_global_config(self):
         home = self.workspace / 'home'
         path = home / '.gemini' / 'config' / 'mcp_config.json'

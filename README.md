@@ -91,7 +91,7 @@
    powershell -ExecutionPolicy Bypass -File $env:TEMP\flowroom-setup.ps1 -Room <협업방 주소>
    ```
 
-   브라우저에서 **Gemini Planner 연결 승인**을 누르거나, 좌석 화면 **CLI 연결 코드**에서 `Planner · 계획`·`Gemini` 코드를 발급해 `Antigravity-연결.cmd --code`로 붙여넣습니다. Gemini는 데스크톱 앱이 아니라 **CLI**로 씁니다.
+   브라우저에서 **Gemini Planner 연결 승인**을 누르거나, 좌석 화면 **CLI 연결 코드**에서 `Planner · 계획`·`Gemini` 코드를 발급해 `Antigravity-연결.cmd --code`로 붙여넣습니다. Gemini는 CLI 또는 Antigravity IDE에서 쓸 수 있습니다(아래 "Antigravity IDE에서 쓰기").
 3. **Builder 연결**: 키트 폴더에서 실행합니다. Builder 하위 에이전트로 쓸 CLI(Claude Code = Opus 5.5, 또는 Codex)를 고르고, 좌석 화면 **CLI 연결 코드**에서 `Builder`·같은 CLI로 발급한 코드(5분)를 붙여넣습니다.
 
    ```powershell
@@ -102,6 +102,22 @@
 5. **당일**: 러너 창을 열어 두면 차례가 올 때마다 Builder가 자동으로 일합니다. 주제는 Gemini CLI에서 “team_room의 room_start로 topic=`<주제>`를 보내 줘.”로 보냅니다. 상태는 “room_read로 실행 목록을 읽어 줘”로 확인합니다.
 
 같은 Wi-Fi 주소(`http://192.168.x.x:7410`)는 한 번 신뢰 여부를 묻습니다(`--trusted-lan`으로 생략). 잘못 연결했으면 `--reconnect`로 다시 연결합니다. 계정 비밀번호와 초대·연결 코드는 본인이 직접 입력합니다. 모델 호출은 각자의 계정과 한도를 사용합니다.
+
+### Antigravity IDE(데스크톱 앱)에서 쓰기
+
+Gemini CLI 대신 Antigravity IDE 화면에서 주제를 보내고 진행 상황을 볼 수 있습니다. Builder 작업(Claude·Codex)은 계속 키트의 러너가 합니다.
+
+1. **연결(한 번)**: 위 2번의 `Antigravity-연결.cmd`(또는 `setup.ps1`)를 실행하면 두 곳에 `team_room`이 등록됩니다.
+   - CLI용: 작업 폴더의 `.agents\mcp_config.json`
+   - IDE용: 전역 `%USERPROFILE%\.gemini\config\mcp_config.json`
+   - 작업 폴더에는 Gemini 지침 `GEMINI.md`도 생깁니다(이미 있으면 그대로 둡니다).
+2. **IDE 열기**: Antigravity IDE가 이미 열려 있었다면 완전히 닫았다가 다시 엽니다(전역 MCP 설정은 시작할 때 읽습니다). **File → Open Folder**로 실행기가 알려 준 작업 폴더(`%USERPROFILE%\Flowroom\<방 번호>`)를 엽니다.
+3. **도구 확인**: 에이전트 패널의 MCP 서버 목록에 `team_room`이 보이는지 확인합니다. 처음 도구를 쓸 때 허용을 물으면 `team_room`만 허용합니다.
+4. **사용(요청할 때만 동작)**: 에이전트 채팅에 아래처럼 말합니다. 지침에 따라 Gemini는 요청이 있을 때만 방 도구를 쓰고, 직접 코드를 만들지 않습니다.
+   - "team_room으로 주제 보내 줘: <주제>" → `room_start`
+   - "협업방 진행 상황 알려 줘" → `room_read`
+   - "실행 N번 지금 단계 알려 줘" → `room_next`
+5. **끊기·다시 연결**: 연결이 끊기면(좌석 연결 끊기, 7일 만료) `Antigravity-연결.cmd --reconnect` 또는 `--code`로 다시 연결합니다.
 
 ## 5. 해커톤 당일 시간표 반영
 
