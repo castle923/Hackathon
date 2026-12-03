@@ -464,6 +464,71 @@ class EngineTest(unittest.TestCase):
         self.assertFalse(self.main_action()['runnable'])  # handed over: nothing left to reassign
         self.submit(1, tasks[1], 'b'*64)
 
+    def presence(self, seat, seen, state='idle', run=None):
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'state.db')) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS runner_presence(run_id INTEGER, seat INTEGER, role TEXT, provider TEXT, state TEXT, last_seen REAL, PRIMARY KEY(run_id,seat,role,provider))')
+            db.execute("INSERT OR REPLACE INTO runner_presence VALUES(?,?,'builder','claude',?,?)", (run or self.run, seat, state, seen))
+
+    def test_work_of_a_builder_whose_runner_went_quiet_is_handed_to_another(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        # A seat that never ran a runner (working by hand) is not judged by silence.
+        self.assertFalse(self.main_action()['runnable'])
+        quiet = time.time() - engine.SILENT_SECONDS - 1
+        self.presence(2, time.time())
+        self.assertFalse(self.main_action()['runnable'])
+        # No report on this run yet, but the runner still reports on another open run: it is alive.
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'state.db')) as db, db:
+            db.execute('DELETE FROM runner_presence')
+        self.presence(2, time.time(), run=self.run + 100)
+        self.assertFalse(self.main_action()['runnable'])
+        self.presence(2, quiet, run=self.run + 100)
+        job = self.main_action()
+        self.assertEqual(job['action_key'].split(':')[6], 'delegate')
+        self.assertIn('러너 신호', job['instruction'])
+        self.assertIn(f'#{tasks[1]}', job['instruction'])
+        # Its runner reported on this run once and then went quiet.
+        self.presence(2, time.time(), run=self.run + 100)
+        self.presence(2, quiet)
+        self.assertIn(f'#{tasks[1]}', self.main_action()['instruction'])
+        self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=tasks[1], assignee=1, provider='claude')
+        self.assertFalse(self.main_action()['runnable'])
+        self.submit(1, tasks[1], 'b'*64)
+
+    def test_a_seat_holding_two_tasks_never_reviews_itself(self):
+        one = ['확인했습니다.']
+        tasks = self.builders_only_run()
+        extra = self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='추가 화면', paths=['builder-1/extra.py'],
+                          assignee=1, provider='claude')['task_id']
+        for seat, task, art in ((1, tasks[0], 'a'), (2, tasks[1], 'b'), (1, extra, 'c')):
+            self.submit(seat, task, art*64)
+        job = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+        self.assertIn(f'작업 {tasks[1]} ', job['instruction'])
+        with self.assertRaises(PermissionError):
+            self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=extra, sentences=one)
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.assertNotIn(':peer_review:', (self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']['action_key'] or '') + ':')
+        # Seat 2 reviews both of seat 1's tasks, then everyone improves.
+        for target in (tasks[0], extra):
+            job = self.call(2, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+            self.assertIn(f'작업 {target} ', job['instruction'])
+            self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=target, sentences=one)
+        self.assertEqual(self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'claim')
+
+    def test_main_integrates_earlier_work_when_nobody_resubmits_after_peer_review(self):
+        one = ['확인했습니다.']
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        self.submit(2, tasks[1], 'b'*64)
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
+        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
+        self.assertFalse(self.main_action()['runnable'])  # both reopened for improvement, nobody came back
+        with patch('engine.time.time', return_value=time.time() + engine.BUILDER_WAIT_SECONDS + 1):
+            job = self.main_action()
+            self.assertEqual(job['action_key'].split(':')[6], 'candidate')
+            self.assertIn('그 전에 제출한 결과물', job['instruction'])
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+
     def test_decision_deadline_only_counts_once_reached(self):
         day = time.mktime((2026, 12, 6, 16, 44, 0, 0, 0, -1))
         with patch('engine.DECIDE_BY', '16:45'):
