@@ -14,7 +14,7 @@ const kindNames = {
   claim: "작업 시작", renew: "작업 갱신", submit: "구현 결과", candidate: "통합 후보",
   review: "독립 검토", reply: "검토 답변", revise: "수정 요청", decide: "최종 결정", stop: "중단", cancel: "취소",
   ask: "운영자에게 질문", answer: "운영자 답변", test_report: "테스터 검증 보고", docs_publish: "인수 문서 발행",
-  input: "요청 병합", peer_review: "빌더 상호 검토", peer_done: "상호 검토 완료 · 개선 시작",
+  input: "요청 병합", peer_review: "빌더 상호 검토", peer_done: "상호 검토 완료 · 개선 시작", reference: "Main 기준 구현",
 };
 const verdicts = { approve: "동의", block: "차단 의견", accepted: "채택", blocked: "차단" };
 const errors = {
@@ -707,9 +707,6 @@ function showConnected() {
 const teamOriginPanel = byId("mobile-connect");
 const teamOriginLink = byId("mobile-room-url");
 const teamLanLink = byId("team-lan-url");
-const teamOriginInput = byId("team-origin");
-const teamOriginSave = byId("team-origin-save");
-const teamOriginClear = byId("team-origin-clear");
 let teamOriginVersion = 0;
 const hostInviteIssue = byId("host-invite-issue");
 const hostInviteResult = byId("host-invite-result");
@@ -722,7 +719,6 @@ function renderMobileConnection(session) {
   teamOriginPanel.hidden = !(localAdmin && session?.role === "host" && Number(session.seat) === 0);
   if (teamOriginPanel.hidden) {
     teamOriginPanel.open = false;
-    byId("team-https").open = false;
     hostInviteRequest = null;
     hostInviteIssue.disabled = false;
     hostInviteCode.value = "";
@@ -733,82 +729,47 @@ function renderMobileConnection(session) {
   }
   showTeamLan(teamOriginPanel.hidden ? null : session.lan_url);
   showTeamOrigin(teamOriginPanel.hidden ? null : session.mobile_url);
-  status("team-origin-status", "");
+}
+
+// The host starts both listeners itself; an address that is not up yet shows as such and fills in on the next check.
+function showAddress(link, url, missing) {
+  if (url) link.href = url;
+  else link.removeAttribute("href");
+  // Let a long address break after its dots, slashes and colons instead of between letters.
+  link.replaceChildren(...(url ? url.split(/(?<=[./:])/).flatMap((part, i) => i ? [document.createElement("wbr"), part] : [part]) : [missing]));
+  link.dataset.missing = String(!url);
 }
 
 function showTeamLan(origin) {
   const url = typeof origin === "string" && /^http:\/\/[0-9.]+:\d+$/.test(origin) ? origin : "";
-  if (url) teamLanLink.href = url;
-  else teamLanLink.removeAttribute("href");
-  teamLanLink.textContent = url;
-  byId("team-lan-address").hidden = !url;
-  byId("team-lan-setup").hidden = Boolean(url);
-  status("team-lan-copy-status", "");
+  showAddress(teamLanLink, url, "아직 열리지 않음");
+  byId("team-lan-copy").disabled = !url;
 }
 
-function showTeamOrigin(origin, preserveDraft = false) {
+function showTeamOrigin(origin) {
   const url = typeof origin === "string" && origin.startsWith("https://") ? origin : "";
-  if (!preserveDraft || teamOriginInput.value === teamOriginLink.textContent) teamOriginInput.value = url;
-  if (url) teamOriginLink.href = url;
-  else teamOriginLink.removeAttribute("href");
-  teamOriginLink.textContent = url;
-  teamOriginClear.hidden = !url;
-  byId("mobile-connect-address").hidden = !url;
-  byId("mobile-connect-setup").hidden = Boolean(url);
-  status("mobile-copy-status", "");
+  showAddress(teamOriginLink, url, "아직 열리지 않음");
+  byId("mobile-copy").disabled = !url;
 }
 
 async function refreshTeamConnection() {
-  if (!teamOriginPanel.open || teamOriginPanel.hidden || teamOriginSave.disabled) return;
+  if (!teamOriginPanel.open || teamOriginPanel.hidden) return;
   const version = ++teamOriginVersion;
-  status("team-origin-status", "");
   try {
     const { result } = await api("session");
     if (version !== teamOriginVersion || !teamOriginPanel.open) return;
     if (result.authenticated && result.role === "host") {
       showTeamLan(result.lan_url);
-      showTeamOrigin(result.mobile_url, true);
+      showTeamOrigin(result.mobile_url);
     } else void refresh();
-  } catch (error) {
-    if (version === teamOriginVersion && teamOriginPanel.open) status("team-origin-status", error.message, "error");
-  }
+  } catch { /* The addresses stay as they were; the next check retries. */ }
 }
 
 teamOriginPanel.addEventListener("toggle", refreshTeamConnection);
-byId("team-lan-refresh").addEventListener("click", refreshTeamConnection);
-
-async function saveTeamOrigin(origin) {
-  if (teamOriginPanel.hidden || teamOriginSave.disabled) return;
-  const version = ++teamOriginVersion;
-  const control = document.activeElement;
-  teamOriginInput.readOnly = teamOriginSave.disabled = teamOriginClear.disabled = true;
-  status("team-origin-status", "주소 설정을 적용하는 중입니다.", "waiting");
-  try {
-    const { result } = await api("team-origin", { origin });
-    if (version !== teamOriginVersion) return;
-    showTeamOrigin(result.mobile_url);
-    status("team-origin-status", result.mobile_url ? "팀 접속 주소를 저장했습니다. 팀원 기기에서 링크가 열리는지 확인하세요." : "팀 접속 주소를 제거했습니다.");
-  } catch (error) {
-    if (version !== teamOriginVersion) return;
-    status("team-origin-status", error.message, "error");
-    if ([401, 403].includes(error.status)) void refresh();
-  } finally {
-    teamOriginInput.readOnly = teamOriginSave.disabled = teamOriginClear.disabled = false;
-    if (document.activeElement === document.body && !teamOriginPanel.hidden) {
-      if (control === teamOriginClear && teamOriginClear.hidden) teamOriginInput.focus();
-      else if (control === teamOriginSave || control === teamOriginClear) control.focus();
-    }
-  }
-}
-
-byId("team-origin-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  void saveTeamOrigin(teamOriginInput.value.trim());
-});
-teamOriginClear.addEventListener("click", () => void saveTeamOrigin(""));
+setInterval(() => { if (!document.hidden) void refreshTeamConnection(); }, 15000);
 
 async function copyTeamAddress(link, statusId) {
-  const url = link.textContent;
+  const url = link.getAttribute("href");
   if (!url) return;
   try {
     await navigator.clipboard.writeText(url);
@@ -844,25 +805,6 @@ hostInviteIssue.addEventListener("click", async () => {
       hostInviteRequest = null;
       hostInviteIssue.disabled = false;
     }
-  }
-});
-
-const hostMainIssue = byId("host-main-issue");
-hostMainIssue.addEventListener("click", async () => {
-  if (teamOriginPanel.hidden || hostMainIssue.disabled) return;
-  hostMainIssue.disabled = true;
-  byId("host-main-code").hidden = true;
-  status("host-main-status", "코드를 발급하는 중입니다.", "waiting");
-  try {
-    const { result } = await api("host-main-code", { provider: byId("host-main-provider").value });
-    byId("host-main-code").textContent = result.code;
-    byId("host-main-code").hidden = false;
-    status("host-main-status", `Main CLI에서 bridge.py pair로 입력하세요. ${result.expires_in / 60}분 동안 한 번 유효합니다.`);
-  } catch (error) {
-    status("host-main-status", error.message, "error");
-    if ([401, 403].includes(error.status)) void refresh();
-  } finally {
-    hostMainIssue.disabled = false;
   }
 });
 

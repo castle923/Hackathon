@@ -269,27 +269,30 @@
             <label for="provider">클라이언트</label><select name="provider" id="provider"></select><button type="submit">일회용 코드 발급</button></form>
           <p id="bridge-status" class="message" role="status"></p><div id="bridge-result" hidden><p class="muted">역할을 맡은 로컬 CLI에 입력하세요.</p><output id="bridge-code" class="code" for="role provider"></output></div>
         </details>
-        <details id="mobile-connect" hidden><summary>PC·휴대폰 연결</summary>
-          <p id="team-lan-setup" class="muted">같은 Wi-Fi나 유선망에서 접속하려면 호스트 PC에서 <code>team-lan.cmd</code>를 실행한 뒤 LAN 주소를 새로고침하세요.</p>
-          <div id="team-lan-address" hidden>
-            <p class="muted"><strong>팀 LAN 주소</strong> · 같은 Wi-Fi 또는 유선망에서 사용. 접속하는 동안 호스트의 실행 창을 열어 두세요.</p>
-            <a id="team-lan-url" target="_blank" rel="noopener"></a> <button type="button" id="team-lan-copy">LAN 주소 복사</button>
-            <p id="team-lan-copy-status" role="status"></p>
-          </div>
-          <button type="button" id="team-lan-refresh">LAN 주소 새로고침</button>
-          <p id="team-join-help" class="muted">팀원에게 접속 주소와 각자의 초대 코드를 보내세요. PC나 휴대폰에서 링크를 열고 초대 코드를 입력하면 좌석을 선택할 수 있습니다.</p>
-          <p class="muted">사전 승인 초대는 새 브라우저 한 곳에서 한 번 쓸 수 있습니다. 초대 코드는 해당 팀원에게만 전달하세요. 일반 초대는 팀원이 알려 주는 6자리 확인 코드로 따로 승인합니다.</p>
-          <button type="button" id="host-invite-issue">사전 승인 초대 발급</button>
-          <div id="host-invite-result" hidden>
-            <label for="host-invite-code">사전 승인 초대 코드</label>
-            <input id="host-invite-code" type="text" readonly autocomplete="off" spellcheck="false">
-          </div>
-          <p id="host-invite-status" class="message" role="status"></p>
+        <details id="mobile-connect" hidden><summary>팀원 접속 · 관리</summary>
+          <section class="team-addresses" aria-labelledby="team-addresses-title">
+            <h3 id="team-addresses-title">팀원에게 보낼 주소</h3>
+            <p class="muted">팀원 네트워크에 맞는 주소 하나와 각자의 초대 코드를 함께 보내세요.</p>
+            <div class="team-address"><span class="team-address-kind">같은 Wi-Fi</span><a id="team-lan-url" target="_blank" rel="noopener"></a><button type="button" id="team-lan-copy">복사</button></div>
+            <p id="team-lan-copy-status" class="message" role="status"></p>
+            <div class="team-address"><span class="team-address-kind">외부 · ngrok</span><a id="mobile-room-url" target="_blank" rel="noopener"></a><button type="button" id="mobile-copy">복사</button></div>
+            <p id="mobile-copy-status" class="message" role="status"></p>
+          </section>
+          <section class="team-invite" aria-labelledby="team-invite-title">
+            <h3 id="team-invite-title">초대 코드</h3>
+            <p class="muted">사전 승인 초대는 20분 동안 한 번만 쓸 수 있습니다. 팀원마다 따로 발급해 당사자에게만 보내세요.</p>
+            <button type="button" id="host-invite-issue">사전 승인 초대 발급</button>
+            <div id="host-invite-result" hidden>
+              <label for="host-invite-code">사전 승인 초대 코드</label>
+              <input id="host-invite-code" type="text" readonly autocomplete="off" spellcheck="false">
+            </div>
+            <p id="host-invite-status" class="message" role="status"></p>
+          </section>
           <fieldset id="host-revoke">
             <legend>좌석 연결 끊기</legend>
             <p class="muted">선택한 좌석의 브라우저와 CLI 연결을 모두 끊고 좌석을 비웁니다. 맡은 작업은 대기 상태로 돌아갑니다. 다시 들어오려면 새 초대가 필요합니다.</p>
             <label for="host-revoke-seat">좌석</label>
-            <select id="host-revoke-seat"><option value="0">Main Agent</option><option value="1">1번</option><option value="2">2번</option><option value="3">3번</option><option value="4">4번</option></select>
+            <select id="host-revoke-seat"><option value="0">Main Agent</option><option value="1">1번</option><option value="2">2번</option><option value="3">3번</option><option value="4">4번</option><option value="5">5번</option><option value="6">6번</option><option value="7">7번</option><option value="8">8번</option><option value="9">9번</option><option value="10">10번</option></select>
             <button type="button" id="host-revoke-submit">연결 끊기</button>
             <p id="host-revoke-status" class="message" role="status"></p>
           </fieldset>
@@ -301,30 +304,6 @@
             <button type="button" id="host-hide-submit">숨기기</button>
             <p id="host-hide-status" class="message" role="status"></p>
           </fieldset>
-          <fieldset id="host-main">
-            <legend>Main Agent 연결</legend>
-            <p class="muted">좌석과 별개인 중앙 Main Agent의 CLI 연결 코드를 발급합니다. 직접 요청 실행의 명세·배분·취합·최종 검토를 맡습니다. 코드는 5분 동안 한 번 쓸 수 있고, 새로 연결하면 이전 Main 연결은 교체됩니다.</p>
-            <label for="host-main-provider">CLI</label>
-            <select id="host-main-provider"><option value="gemini">Gemini (agy)</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
-            <button type="button" id="host-main-issue">Main 연결 코드 발급</button>
-            <output id="host-main-code" class="code" hidden></output>
-            <p id="host-main-status" class="message" role="status"></p>
-          </fieldset>
-          <details id="team-https"><summary>원격 HTTPS 연결</summary>
-            <p id="mobile-connect-setup" class="muted">저장된 원격 HTTPS 주소가 없습니다.</p>
-            <div id="mobile-connect-address" hidden>
-              <a id="mobile-room-url"></a> <button type="button" id="mobile-copy">주소 복사</button><p id="mobile-copy-status" role="status"></p>
-            </div>
-            <p class="muted">공유기에서 포트 전달을 설정한 뒤 호스트 PC의 <strong>협업방 외부 접속 열기</strong> 또는 <code>ip-share.cmd</code>를 실행하세요. 휴대폰 모바일 데이터로 입장 화면을 확인한 뒤 같은 HTTPS 주소와 팀원별 초대를 전달하세요.</p>
-            <p class="muted">기존 사설 링크를 쓰는 팀은 호스트에서 <code>team-network.cmd</code>로 Tailscale Serve를 설정하고, 팀원도 같은 사설망에 연결하세요.</p>
-            <p id="team-origin-help" class="muted">직접 주소를 입력할 때는 브라우저가 신뢰하는 인증서로 열리는 <code>https://IP:포트</code>를 사용하세요. 기본 포트 443은 생략할 수 있습니다.</p>
-            <form id="team-origin-form">
-              <label for="team-origin">팀 HTTPS 주소</label>
-              <input id="team-origin" type="url" required autocomplete="off" spellcheck="false" aria-describedby="team-origin-help">
-              <div><button type="submit" id="team-origin-save">주소 저장</button> <button type="button" id="team-origin-clear" hidden>주소 제거</button></div>
-            </form>
-          </details>
-          <p id="team-origin-status" class="message" role="status"></p>
         </details>
       </aside>
       <section class="run-overview" aria-labelledby="topic-heading">
