@@ -11,7 +11,7 @@ from artifacts import Artifacts, safe_path, encode_files
 ACTIVITY_TTL = 90
 DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run before it must decide.
 MAX_SEATS = 10  # member seats 1..10; seat 0 is the central main agent
-MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
+MERGE_SECONDS = int(os.environ.get('FLOWROOM_MERGE_SECONDS', '0'))  # 0: main writes the spec as soon as a topic arrives; >0 waits to merge more topics.
 FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after which main converges; '' turns it off.
 DECIDE_BY = os.environ.get('FLOWROOM_DECIDE_BY', '16:45')  # local HH:MM after which main must close with what it has; '' turns it off.
 PEER_UNTIL = os.environ.get('FLOWROOM_PEER_UNTIL', '16:00')  # local HH:MM after which builders skip peer review; '' keeps it all day.
