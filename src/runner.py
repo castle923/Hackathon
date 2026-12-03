@@ -162,6 +162,7 @@ def print_status(message):
 
 # Text a CLI prints when its plan's usage window is used up (Claude "usage limit", Codex "rate limit", Gemini quota).
 LIMIT_PATTERN = re.compile(r'usage limit|limit reached|hit your limit|rate limit|quota|5-hour limit|resets at', re.IGNORECASE)
+CLOSE_GRACE_SECONDS = 30  # a run often closes by this CLI's own decide; let it exit by itself before stopping it
 LIMIT_PAUSE_SECONDS = 30 * 60  # after a plan limit with no lighter CLI to fall back on, take no new turns for this long
 # Profile -> time until which it takes no turns. A plan limit is per account, so every run the profile follows pauses.
 _LIMITED_UNTIL = {}
@@ -191,6 +192,7 @@ class Runner:
             raise ValueError('폴링, 제한 시간 또는 재시도 범위를 확인하세요.')
         self.profile, self.run_id, self.argv, self.cwd = profile, run_id, argv, cwd
         self.poll, self.timeout, self.retries, self.request = poll, timeout, retries, request
+        self.close_grace = CLOSE_GRACE_SECONDS
         self.credentials = bridge.load_profile(profile)
         self.state_path = bridge.profile_path(profile).with_name(f'{profile}.{run_id}.runner.json')
         self.cli_log_path = bridge.profile_path(profile).with_name(f'{profile}.{run_id}.cli.log')
@@ -375,6 +377,14 @@ class Runner:
                 if task_id is not None:
                     snapshot = self.retrying(self.call, 'read', {'run_id': self.run_id, 'after': 0})
                     lost, seen_claim = task_status(snapshot, task_id, seen_claim)
+                if not current['active'] and not lost and time.monotonic() - start < self.timeout:
+                    # The run just closed, usually by this CLI's own decide while it is still wrapping up.
+                    try:
+                        self.child.wait(timeout=self.close_grace)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    if self.child.poll() is not None:
+                        break
                 if not current['active'] or lost or time.monotonic() - start >= self.timeout:
                     self.presence('stopping')
                     if not self.interrupt():

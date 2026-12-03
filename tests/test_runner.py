@@ -224,9 +224,28 @@ class RunnerTests(unittest.TestCase):
             return self.request(url, endpoint, data, token)
         code = "import signal,sys,time; signal.signal(getattr(signal,'SIGBREAK',signal.SIGTERM), lambda *_: sys.exit(0)); sys.stdin.read(); end=time.monotonic()+8\nwhile time.monotonic()<end: time.sleep(.05)"
         work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root), poll=1, timeout=10, request=cancelled)
+        work.close_grace = 0  # a CLI that keeps going after its run closed
         work.execute(self.instruction)
         self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'interrupted')
         self.assertTrue(any(path.endswith('/runner_presence') and data['state'] == 'stopping' for path, data, _ in self.calls))
+
+    def test_cli_that_closed_its_own_run_finishes_without_being_stopped(self):
+        # Main's decide closes the run while its CLI is still wrapping up; the runner waits for it to exit by itself.
+        next_calls = 0
+        def closed(url, endpoint, data, token):
+            nonlocal next_calls
+            if endpoint.endswith('/runner_next'):
+                next_calls += 1
+                if next_calls > 1:
+                    return {'run_id': 7, 'active': False, 'runnable': False, 'action_key': None}
+            return self.request(url, endpoint, data, token)
+        code = "import sys,time; sys.stdin.read(); time.sleep(1.5)"
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', code], str(self.root), poll=1, timeout=10, request=closed)
+        work.close_grace = 10
+        with patch.object(work, 'interrupt', side_effect=AssertionError('must not stop a CLI that is exiting')):
+            work.execute(self.instruction)
+        self.assertEqual(work.state[self.instruction['action_key']]['phase'], 'done')
+        self.assertFalse(any(path.endswith('/runner_presence') and data['state'] == 'stopping' for path, data, _ in self.calls))
 
     def test_unresponsive_child_is_not_retried_or_forced(self):
         next_calls = 0
@@ -239,6 +258,7 @@ class RunnerTests(unittest.TestCase):
             return self.request(url, endpoint, data, token)
         work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', 'import time; time.sleep(1)'], str(self.root),
                              poll=1, timeout=10, retries=1, request=cancelled)
+        work.close_grace = 0
         children = []
         real_popen = runner.subprocess.Popen
         def track(*args, **kwargs):
