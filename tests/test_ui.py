@@ -976,7 +976,11 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.until(f"document.querySelector('#event-{first}') !== null && document.querySelector('#event-{other_event}') === null")
         assert CHILD_TASK in (await cdp.map_select('3'))['list']
         assert CHILD_TASK in await cdp.map_provider('claude')
-        assert await cdp.evaluate("document.querySelector('#agent-map [data-map-node=\"3\"]').dataset.state === 'done' && document.querySelector('#agent-map [data-map-edge=\"3\"]').dataset.state === 'done'")
+        # The accepted run is closed: builders show done, their stars are recalled and no branch stays lit.
+        assert await cdp.evaluate("document.querySelector('#agent-map [data-map-node=\"3\"]').dataset.state === 'done' && document.querySelector('#agent-map [data-map-edge=\"3\"]').dataset.state === 'idle'")
+        await cdp.until("document.querySelectorAll('.task-star').length === 0")
+        post_json(port, '/api/call/runner_presence', {'run_id': run, 'state': 'running'}, bridge['token'])
+        await cdp.until("document.querySelector('#seats').textContent.includes('Planner 러너 · 종료')")
 
         hub.auth.revoke(1, hub.engine.revoke)
         await cdp.until("!document.querySelector('#join-view').hidden && document.querySelector('#join-status').textContent.includes('철회')", timeout=12)

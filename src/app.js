@@ -334,7 +334,8 @@ function renderDoc(run, events, tasks, activities, live) {
   if (!byId("doc-loop")) return;
   drawLoop();
   const stage = live ? loopStage(run, events) : Math.floor(Date.now() / 2600) % LOOP_STAGES.length;
-  const mainBusy = live && run && ((state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running")
+  // Once the run is closed Main's sub-agents are recalled, whatever its runner reported last.
+  const mainBusy = live && run && !["accepted", "blocked", "cancelled", "expired"].includes(run.stage) && ((state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running")
     || activities.some((a) => a.seat === 0 && ["thinking", "working"].includes(a.state)));
   for (const g of byId("doc-loop").querySelectorAll(".stage")) {
     const index = LOOP_STAGES.findIndex((s) => s.key === g.dataset.stage);
@@ -416,7 +417,7 @@ function setFitScale(scale) {
 }
 
 function layoutTaskStars(centers, obstacles) {
-  const stars = Array.from(byId("task-stars").children);
+  const stars = Array.from(byId("task-stars").querySelectorAll(".task-star:not(.is-leaving)"));
   const width = mapWorld.clientWidth, height = mapWorld.clientHeight;
   const positions = new Map();
   let scale = 1 / (1 + stars.length * .085);
@@ -464,9 +465,19 @@ function layoutTaskStars(centers, obstacles) {
   setFitScale(Math.floor(scale * 100) / 100);
 }
 
-function renderTaskStars(tasks) {
+// Pull a star back into its seat: the branch retracts, then the star is removed.
+function recallTaskStar(star) {
+  if (!cameraMotionEnabled() || reducedCameraMotion.matches) return star.remove();
+  star.classList.remove("is-entering");
+  star.classList.add("is-leaving");
+  const done = () => star.remove();
+  star.querySelector(".task-link").addEventListener("animationend", done, {once: true});
+  setTimeout(done, 900);
+}
+
+function renderTaskStars(tasks, recall = false) {
   const layer = byId("task-stars");
-  const previous = new Map(Array.from(layer.children, star => [star.dataset.taskId, star]));
+  const previous = new Map(Array.from(layer.querySelectorAll(".task-star:not(.is-leaving)"), star => [star.dataset.taskId, star]));
   let changed = false;
   for (const task of tasks) {
     const id = String(task.id);
@@ -487,7 +498,7 @@ function renderTaskStars(tasks) {
       star.querySelector("title").textContent = `${task.assignee}번 ${providerNames[task.provider]} · ${task.title} · ${({pending:"배정", claimed:"작업 중", done:"완료", expired:"임대 만료"})[phase] ?? phase}`;
     }
   }
-  for (const star of previous.values()) star.remove();
+  for (const star of previous.values()) recall ? recallTaskStar(star) : star.remove();
   if (!changed && !previous.size) return;
   mapCanvas.dataset.hasTasks = String(Boolean(tasks.length));
   mapCanvas.style.setProperty("--sky-opacity", String(Math.min(.95, .3 + tasks.length * .1)));
@@ -1561,8 +1572,10 @@ function renderRoom() {
   const active = state.runs.find((run) => run.id === state.run);
   const events = state.events.filter((event) => event.run_id === active?.id);
   const seen = new Set(events.filter((event) => ["main","planner"].includes(event.role)).map((event) => event.seat));
+  // A closed run is the end signal: runners stop reporting on it, so whatever they reported last no longer applies.
+  const ended = ["accepted", "blocked", "cancelled", "expired"].includes(active?.stage);
   const runners = (state.runners ?? []).filter(r => r.run_id === active?.id).map(r => ({
-    ...r, delayed: Date.now() - r.last_seen * 1000 > 90000
+    ...r, ended, delayed: !ended && Date.now() - r.last_seen * 1000 > 90000
   }));
   renderChanged("seats", [state.seat, state.name, state.members, Boolean(active), [...seen].sort(), runners], () => {
     const seats = document.createDocumentFragment();
@@ -1580,7 +1593,7 @@ function renderRoom() {
         element("small", own ? "이 브라우저 연결됨" : !active ? "선택한 실행 없음" : seen.has(seat) ? "이 실행에 Gemini 메인 기록 있음" : "이 실행에 Gemini 메인 기록 없음"));
       item.append(token, labels);
       for (const runner of runners.filter(r => r.seat === seat)) {
-        const label = runner.delayed ? "응답 지연" : ({idle:"대기",running:"실행 중",stopping:"종료 중",error:"오류"})[runner.state];
+        const label = runner.ended ? "종료" : runner.delayed ? "응답 지연" : ({idle:"대기",running:"실행 중",stopping:"종료 중",error:"오류",limited:"사용량 한도"})[runner.state];
         labels.append(element("small", `${roleNames[runner.role] ?? runner.role} 러너 · ${label} · ${new Date(runner.last_seen * 1000).toLocaleTimeString("ko-KR")}`));
       }
       seats.append(item);
@@ -1662,7 +1675,11 @@ function renderAgentMap(live) {
   const motionLabels = {thinking: "생각 중", working: "작업 중", waiting: "대기 중"};
   const stale = live && state.loaded && !mapConnected;
   const demoCount = !run && map.dataset.previewState === "running" ? Number(map.dataset.previewSeat) * 2 - 1 : 0;
-  renderTaskStars(demoCount ? demoStars.slice(0, demoCount) : tasks);
+  // A closed run recalls its builder stars; seen live, they retract instead of vanishing.
+  const starLayer = byId("task-stars");
+  const recall = ended && starLayer.dataset.runId === String(run.id);
+  starLayer.dataset.runId = run ? String(run.id) : "";
+  renderTaskStars(demoCount ? demoStars.slice(0, demoCount) : ended ? [] : tasks, recall);
   renderMapMetrics(map, live, run, tasks, events, stale);
   const branch = (seat) => {
     const assigned = tasks.filter((task) => task.assignee === seat);
@@ -1729,7 +1746,7 @@ function renderAgentMap(live) {
     edge.dataset.selected = String(edge.dataset.mapEdge === mapSelection);
     const data = branch(seat);
     const routed = events.some((event) => event.kind === "delegate" && event.body.assignee === seat);
-    edge.dataset.state = !live || stale || !routed || ["blocked", "cancelled", "expired"].includes(run?.stage) ? "idle" : data.state === "active" && run?.stage !== "accepted" ? "active" : data.state === "done" ? "done" : "idle";
+    edge.dataset.state = !live || stale || !routed || ended ? "idle" : data.state === "active" ? "active" : data.state === "done" ? "done" : "idle";
     const preview = map.dataset.previewSeat === edge.dataset.mapEdge;
     const confirmed = live && run && !stale && !ended && (data.reported || data.lease);
     const route = preview ? "preview" : confirmed ? String(run.id) : "";
