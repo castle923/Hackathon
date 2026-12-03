@@ -256,10 +256,15 @@ class RolesTest(unittest.TestCase):
         ask = {'run_id':run, 'request_id':'ask-once', 'text':'입력 열 이름은 무엇인가요?'}
         question = self.engine.call(1, 'planner', 'gemini', 'ask', ask)
         self.assertEqual(self.engine.call(1, 'planner', 'gemini', 'ask', ask), question)
-        self.assertFalse(self.call(1, 'planner', 'gemini', 'runner_next', run_id=run)['runnable'])
+        # A pending question never pauses the asker: it gets a fresh turn and is told to carry on without the answer.
+        asked = self.call(1, 'planner', 'gemini', 'runner_next', run_id=run)
+        self.assertTrue(asked['runnable'])
+        self.assertNotEqual(asked['action_key'], initial['action_key'])
+        self.assertIn(f"asked-{question['question_id']}", asked['action_key'])
+        self.assertIn('기다리지 말고', asked['instruction'])
         self.assertTrue(self.call(2, 'planner', 'gemini', 'runner_next', run_id=run)['runnable'])
-        with self.assertRaises(RuntimeError):
-            self.call(1, 'planner', 'gemini', 'post', run_id=run, kind='proposal', refs=[], sentences=self.sentences)
+        with self.assertRaisesRegex(RuntimeError, '기다리지 말고'):
+            self.call(1, 'planner', 'gemini', 'ask', run_id=run, text='두 번째 질문')
         with self.assertRaises(PermissionError):
             self.call(2, 'planner', 'gemini', 'answer', run_id=run, question_id=question['question_id'], text='구역')
         with self.assertRaises(RuntimeError):
