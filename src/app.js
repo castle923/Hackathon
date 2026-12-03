@@ -883,8 +883,7 @@ function renderStopOptions() {
   const keep = hostStopRun.value;
   const open = [...state.runs].reverse().filter((run) => !closedStages.includes(run.stage));
   const options = open.map((run) => {
-    const topic = String(run.topic ?? "").split("
-")[0];
+    const topic = String(run.topic ?? "").split("\n")[0];
     const option = element("option", `#${run.id} · ${topic.length > 28 ? topic.slice(0, 28) + "…" : topic}${run.hidden ? " · 숨김" : ""}`);
     option.value = run.id;
     return option;
