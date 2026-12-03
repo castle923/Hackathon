@@ -345,16 +345,16 @@ function renderDoc(run, events, tasks, activities, live) {
   const moonWork = !mainBusy ? null : {0: {opus: "요청 분석 보조"}, 1: {opus: "시험 항목 작성", sonnet: "기준 구현 작성"},
     2: {opus: "시험 항목 작성", sonnet: "기준 구현 작성"}, 3: {opus: "제출물 차이 분석", sonnet: "기준 구현 보강"},
     4: {opus: "통합본 실행·채점", sonnet: "통합본 코드 정리"}}[stage] ?? {};
-  for (const orbit of document.querySelectorAll(".moon-orbit")) {
-    const work = moonWork?.[orbit.dataset.moon];
-    orbit.dataset.busy = String(Boolean(work));
-    const body = orbit.querySelector(".moon");
-    body.dataset.motion = work || !live ? "working" : "waiting";
-    body.dataset.linked = String(Boolean(work));
-    const label = orbit.querySelector("[data-moon-status]");
-    const text = work ?? (live ? (mainBusy ? "Main 작업 중 · 대기" : "대기") : {opus: "예시 · 시험", sonnet: "예시 · 구현"}[orbit.dataset.moon]);
-    if (label.textContent !== text) label.textContent = text;
-    if (!live) orbit.dataset.busy = "true";
+  for (const name of ["opus", "sonnet"]) {
+    const work = moonWork?.[name];
+    const busy = Boolean(work) || !live;
+    const text = work ?? (live ? (mainBusy ? "대기" : "대기") : {opus: "예시 · 시험", sonnet: "예시 · 구현"}[name]);
+    for (const el of document.querySelectorAll(`.moon[data-moon="${name}"], .moon-chips [data-moon="${name}"]`)) {
+      el.dataset.busy = String(busy);
+      if (el.classList.contains("moon")) { el.dataset.motion = busy ? "working" : "waiting"; el.dataset.linked = String(Boolean(work)); }
+    }
+    const label = document.querySelector(`.moon-chips [data-moon="${name}"] [data-moon-status]`);
+    if (label && label.textContent !== text) label.textContent = text;
   }
   byId("doc-hub-ring")?.setAttribute("stroke", current?.color ?? "var(--line)");
   const hubStep = byId("doc-hub-step");
@@ -380,6 +380,33 @@ function renderDoc(run, events, tasks, activities, live) {
     tools.replaceChildren(...list.map((name) => { const li = element("li"); li.dataset.on = String(name === latest); li.append(element("span", name), element("span", recent.length ? "최근 사용" : "")); return li; }));
   }
 }
+
+// Moons travel a flat ellipse around the planet canvas, half a turn apart; the far half passes behind the planet.
+(function orbitMoons() {
+  const moons = [...document.querySelectorAll(".main-moons .moon")];
+  if (!moons.length) return;
+  let angle = 0, last = performance.now();
+  function place(now) {
+    const holder = document.querySelector(".main-moons");
+    const planet = mapNode("main")?.querySelector("canvas.agent-model");
+    if (holder && planet) {
+      // Centre the orbit on the planet, which sits above the button's middle because the name tag is below it.
+      holder.style.top = `${planet.offsetTop + planet.offsetHeight / 2}px`;
+      const rx = planet.offsetWidth * 0.62, ry = planet.offsetHeight * 0.2;
+      const moving = cameraMotionEnabled();
+      const busy = moons.some((moon) => moon.dataset.busy === "true");
+      if (moving) angle += (now - last) / 1000 * (busy ? 0.7 : 0.24);
+      moons.forEach((moon, index) => {
+        const a = moving ? angle + index * Math.PI : index * Math.PI + Math.PI;  // at rest: left and right of the planet
+        moon.style.transform = `translate(calc(-50% + ${(Math.cos(a) * rx).toFixed(1)}px), calc(-50% + ${(Math.sin(a) * ry).toFixed(1)}px))`;
+        moon.dataset.behind = String(moving && Math.sin(a) < -0.15);
+      });
+    }
+    last = now;
+    requestAnimationFrame(place);
+  }
+  requestAnimationFrame(place);
+})();
 
 function setFitScale(scale) {
   if (scale === fitScale) return;
@@ -2244,7 +2271,7 @@ setInterval(() => {
 
   function initialize() {
     const entries = [];
-    for (const canvas of document.querySelectorAll("button[data-map-node] > canvas.agent-model, .moon > canvas.agent-model")) {
+    for (const canvas of document.querySelectorAll("button[data-map-node] > canvas.agent-model, .main-moons .moon > canvas.agent-model")) {
       const button = canvas.parentElement;
       const id = button.dataset.mapNode ?? button.dataset.moon, model = MODEL[id];
       if (!model) continue;

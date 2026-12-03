@@ -1305,28 +1305,25 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 @keyframes main-welcome { 40% { filter: brightness(1.35) drop-shadow(0 0 18px var(--node-glow, var(--primary))); } }
 @media (prefers-reduced-motion: reduce) { .map-canvas .seat-node, .constellation { transition: none; } .main-node[data-welcome] > .agent-model { animation: none; } }
 
-/* Main's sub-agents orbit the Main planet as small smoke moons on opposite sides; they brighten and speed up while Main works. */
-.main-moons { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 3; pointer-events: none; }
-.moon-orbit { position: absolute; left: 0; top: 0; width: 0; height: 0; animation: moon-orbit 26s linear infinite; }
-.moon { position: absolute; left: clamp(118px, 22cqw, 178px); top: 0; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 0;
-  animation: moon-orbit 26s linear infinite reverse; }
-/* The resting offsets compose with the animation (rotate + transform), so the two moons stay opposite while they turn. */
-.moon-orbit[data-moon=opus] { rotate: 180deg; } .moon-orbit[data-moon=opus] .moon { rotate: -180deg; }
-.moon-orbit[data-moon=sonnet] { rotate: 0deg; } .moon-orbit[data-moon=sonnet] .moon { rotate: 0deg; }
-.moon > .moon-model { width: clamp(44px, 8cqw, 62px); opacity: .62; transition: opacity .4s ease, filter .4s ease; }
+/* Main's sub-agents circle the planet on a flat ring-like ellipse (moved by script), staying clear of the seat stars;
+   their status sits as chips under Main's name tag so no label ever crosses a star or another tag. */
+.main-moons { position: absolute; left: 50%; top: 40%; width: 0; height: 0; pointer-events: none; }
+.moon { position: absolute; left: 0; top: 0; width: clamp(30px, 6cqw, 46px); transform: translate(-50%, -50%); }
+.moon > .moon-model { width: 100%; opacity: .62; transition: opacity .4s ease, filter .4s ease; }
 .moon[data-moon=opus] > .moon-model { filter: hue-rotate(40deg) saturate(1.25); }
 .moon[data-moon=sonnet] > .moon-model { filter: hue-rotate(185deg) saturate(1.35); }
-.moon-label { display: grid; justify-items: center; padding: 1px 7px; border-radius: 7px; background: color-mix(in srgb, var(--paper) 88%, transparent);
-  border: 1px solid var(--line); font-size: .74rem; line-height: 1.3; white-space: nowrap; opacity: .7; transition: opacity .4s ease; }
-.moon-label small { color: var(--muted); font-size: .68rem; }
-.moon-orbit[data-busy=true], .moon-orbit[data-busy=true] .moon { animation-duration: 9s; }
-.moon-orbit[data-busy=true] .moon-model { opacity: 1; }
-.moon-orbit[data-moon=opus][data-busy=true] .moon-model { filter: hue-rotate(40deg) saturate(1.25) drop-shadow(0 0 8px #b9a4ff); }
-.moon-orbit[data-moon=sonnet][data-busy=true] .moon-model { filter: hue-rotate(185deg) saturate(1.35) drop-shadow(0 0 8px #ffc08a); }
-.moon-orbit[data-busy=true] .moon-label { opacity: 1; border-color: var(--primary); }
-@keyframes moon-orbit { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .moon-orbit, .moon { animation: none; } }
-#agent-map[data-motion-enabled=false] :is(.moon-orbit, .moon) { animation: none; }
+.moon[data-busy=true] > .moon-model { opacity: 1; }
+.moon[data-moon=opus][data-busy=true] > .moon-model { filter: hue-rotate(40deg) saturate(1.25) drop-shadow(0 0 7px #b9a4ff); }
+.moon[data-moon=sonnet][data-busy=true] > .moon-model { filter: hue-rotate(185deg) saturate(1.35) drop-shadow(0 0 7px #ffc08a); }
+.moon[data-behind=true] { z-index: -1; }
+.moon[data-behind=true] > .moon-model { opacity: .4; }
+.moon-chips { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; margin-top: 3px; }
+.moon-chips i { font-style: normal; font-size: .66rem; line-height: 1.35; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--muted); white-space: nowrap; }
+.moon-chips i b { font-weight: 700; }
+.moon-chips i[data-moon=opus] b { color: #8f74f0; } .moon-chips i[data-moon=sonnet] b { color: #e07a2c; }
+.moon-chips i[data-busy=true] { color: var(--ink); border-color: currentColor; }
+
 /* Gemini builder stars a little smaller than Main so up to ten fit around it. */
 .seat-node > :is(.agent-model, .node-symbol) { transform: scale(.7); }
 
