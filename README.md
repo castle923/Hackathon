@@ -61,7 +61,7 @@
 바탕화면 **호스트 시작**을 더블클릭합니다. 아이콘은 아래 명령을 실행합니다.
 
 ```powershell
-& 'srchost-start.cmd' --share ngrok --publish-remote https://github.com/castle923/Hackathon.git --event-date 2026-12-05
+& 'src\host-start.cmd' --share ngrok --publish-remote https://github.com/castle923/Hackathon.git --event-date 2026-12-05
 ```
 
 `host-start.cmd`(`host_start.py`)가 아래를 순서대로 시작하고, 꺼진 구성 요소는 10초 뒤 다시 띄웁니다. 창에서 `Ctrl+C`를 누르면 모두(ngrok·Caddy 포함) 정상 종료합니다. 출력은 `src\.room-state\logs\<이름>.log`에 남습니다. 이미 켜져 있으면 관리자 화면만 다시 엽니다.
