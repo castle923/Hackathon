@@ -503,6 +503,15 @@ class EngineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.set_hidden(999, True)
 
+    def test_revoking_a_seat_above_four_reassigns_its_task(self):
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=['확인했습니다.'], refs=[])
+        task = self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='구현', paths=['builder-9/a.py'], assignee=9, provider='claude')['task_id']
+        self.engine.revoke(9)
+        self.assertIn(f'#{task}', self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['instruction'])
+        with self.assertRaises(ValueError):
+            self.engine.revoke(engine.MAX_SEATS + 1)
+
     def test_revoking_main_agent_clears_its_activity(self):
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
         self.call(0, 'main', 'gemini', 'activity', run_id=self.run, state='working')
@@ -510,7 +519,7 @@ class EngineTest(unittest.TestCase):
         with closing(sqlite3.connect(Path(self.tmp.name) / 'state.db')) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM activities WHERE seat=0').fetchone()[0], 0)
         with self.assertRaises(ValueError):
-            self.engine.revoke(5)
+            self.engine.revoke(engine.MAX_SEATS + 1)
 
 
 if __name__ == '__main__':

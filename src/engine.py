@@ -754,7 +754,7 @@ class Engine:
 
     def revoke(self, seat):
         # Seat 0 is the central Main Agent: it holds no tasks, so only its activity is cleared.
-        if type(seat) is not int or seat not in range(0, 5):
+        if type(seat) is not int or seat not in range(0, MAX_SEATS + 1):
             raise ValueError('참여자가 잘못되었습니다.')
         with closing(self.connect()) as db:
             db.execute('BEGIN IMMEDIATE')
