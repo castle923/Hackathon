@@ -10,6 +10,7 @@ from artifacts import Artifacts, safe_path, encode_files
 
 ACTIVITY_TTL = 90
 DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run before it must decide.
+MAX_SEATS = 10  # member seats 1..10; seat 0 is the central main agent
 MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
 FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after which main converges; '' turns it off.
 
@@ -100,7 +101,7 @@ class Engine:
                 raise PermissionError('이 작업에는 팀원 역할이 필요합니다.')
         elif type(seat) is int and seat == 0 and role == 'main' and provider in ('gemini', 'codex', 'claude'):
             pass  # central Main Agent, outside the four member seats
-        elif (type(seat) is not int or seat not in range(1, 5)
+        elif (type(seat) is not int or seat not in range(1, MAX_SEATS + 1)
               or role not in ('main', 'planner', 'builder', 'reviewer', 'tester', 'docs')
               or provider not in (('gemini',) if role in ('main', 'planner') else ('codex', 'claude'))):
             raise PermissionError('유효하지 않은 참여자 또는 역할입니다.')
@@ -207,12 +208,12 @@ class Engine:
         if active and direct and stage == 'spec' and coordinator:
             inputs = list(db.execute("SELECT seat,created_at FROM events WHERE run_id=? AND kind IN ('start','input')", (run,)))
             last = max((e['created_at'] or 0) for e in inputs) if inputs else 0
-            if len({e['seat'] for e in inputs}) >= 4 or now - last >= MERGE_SECONDS:
+            if len({e['seat'] for e in inputs}) >= MAX_SEATS or now - last >= MERGE_SECONDS:
                 action, discriminator = 'spec', str(len(inputs))
                 instruction = ('references의 start·input 요청을 모두 읽고 하나의 명세로 병합하세요. 목표·범위·파일·완료 기준과 '
                                'Builder·Tester·Reviewer 각각에게 전달할 내용을 구분해 spec으로 작성하세요.')
             else:
-                instruction = f'다른 Planner의 요청을 모으는 중입니다. 마지막 요청 후 {MERGE_SECONDS}초가 지나거나 네 좌석이 모두 요청하면 명세를 작성합니다.'
+                instruction = f'다른 팀원의 요청을 모으는 중입니다. 마지막 요청 후 {MERGE_SECONDS}초가 지나거나 {MAX_SEATS}개 좌석이 모두 요청하면 명세를 작성합니다.'
         elif active and direct and stage == 'work' and coordinator:
             tasks = list(db.execute('SELECT id,status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
             orphaned = self._orphaned_tasks(db, run)
@@ -523,7 +524,7 @@ class Engine:
             if set(data) - {'run_id', 'request_id', 'task_id', 'assignee', 'provider'}:
                 raise ValueError('다시 배정할 때는 task_id, assignee, provider만 지정합니다.')
             tid, assignee, target = data['task_id'], data.get('assignee'), data.get('provider')
-            if type(tid) is not int or tid < 1 or type(assignee) is not int or assignee not in range(1, 5) or target not in ('codex', 'claude'):
+            if type(tid) is not int or tid < 1 or type(assignee) is not int or assignee not in range(1, MAX_SEATS + 1) or target not in ('codex', 'claude'):
                 raise ValueError('task_id, 담당자 또는 제공자가 잘못되었습니다.')
             task = db.execute('SELECT * FROM tasks WHERE id=? AND run_id=?', (tid, run)).fetchone()
             if not task or task['parent_id'] is not None or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
@@ -553,7 +554,7 @@ class Engine:
                     raise PermissionError('유효한 상위 작업 임대가 필요합니다.')
             paths = data.get('paths')
             title, assignee, target = data.get('title'), data.get('assignee'), data.get('provider')
-            if not isinstance(title, str) or not title.strip() or len(title) > 200 or not isinstance(paths, list) or not 1 <= len(paths) <= 100 or type(assignee) is not int or assignee not in range(1, 5) or target not in ('codex', 'claude'):
+            if not isinstance(title, str) or not title.strip() or len(title) > 200 or not isinstance(paths, list) or not 1 <= len(paths) <= 100 or type(assignee) is not int or assignee not in range(1, MAX_SEATS + 1) or target not in ('codex', 'claude'):
                 raise ValueError('작업 제목, 상대 경로, 담당자 또는 제공자가 잘못되었습니다.')
             paths = [safe_path(path) for path in paths]
             keys = [path.casefold() for path in paths]
@@ -587,7 +588,7 @@ class Engine:
             if action == 'claim':
                 if task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > now):
                     raise RuntimeError('작업을 획득할 수 없습니다.')
-                if db.execute("SELECT COUNT(*) FROM tasks JOIN runs ON runs.id=tasks.run_id WHERE tasks.status='claimed' AND tasks.expires>? AND runs.stage='work' AND (runs.deadline IS NULL OR runs.deadline>?)", (now, now)).fetchone()[0] >= 4:
+                if db.execute("SELECT COUNT(*) FROM tasks JOIN runs ON runs.id=tasks.run_id WHERE tasks.status='claimed' AND tasks.expires>? AND runs.stage='work' AND (runs.deadline IS NULL OR runs.deadline>?)", (now, now)).fetchone()[0] >= MAX_SEATS:
                     raise RuntimeError('동시 작업 한도에 도달했습니다.')
                 lease = secrets.token_urlsafe(24)
                 db.execute("UPDATE tasks SET status='claimed',lease=?,expires=? WHERE id=?", (lease, now + 300, task['id']))

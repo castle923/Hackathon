@@ -217,7 +217,7 @@ class HubTest(unittest.TestCase):
         for headers in (admin, self.local_headers(), self.local_headers(**member), self.local_headers(**bearer),
                         {**local, **bearer}, {**local, "Origin": self.origin}):
             self.assertEqual(self.request("POST", path, {"seat": 1}, headers)[0], 403)
-        for body in ({}, {"seat": 5}, {"seat": "1"}, {"seat": 1, "extra": 1}):
+        for body in ({}, {"seat": 11}, {"seat": "1"}, {"seat": 1, "extra": 1}):
             self.assertEqual(self.request("POST", path, body, local)[0], 400)
         self.assertEqual(self.request("GET", "/api/session", headers=member)[2]["authenticated"], True)
 
@@ -515,6 +515,17 @@ class HubTest(unittest.TestCase):
         self.assertEqual((key, sep), ("admin", "="))
         self.admin_cookie(code)
 
+    def test_four_seat_room_keeps_members_when_widened_to_ten(self):
+        auth = self.hub.auth
+        with closing(sqlite3.connect(auth.path)) as conn, conn:
+            conn.execute("DROP TABLE seats")
+            conn.execute("CREATE TABLE seats (seat INTEGER PRIMARY KEY CHECK(seat BETWEEN 1 AND 4), request_id TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL)")
+            conn.execute("INSERT INTO seats VALUES (1,'r1','기존 팀원',1)")
+        Auth(self.db)
+        with closing(sqlite3.connect(auth.path)) as conn, conn:
+            self.assertEqual(conn.execute("SELECT name,active FROM seats WHERE seat=1").fetchone(), ("기존 팀원", 1))
+            conn.execute("INSERT INTO seats VALUES (10,'r10','열 번째',1)")
+
     def test_pair_four_rotate_and_revoke(self):
         self.assertEqual(self.request("GET", "/api/session")[2], {"authenticated": False})
         self.assertEqual(self.request("POST", "/api/call/state", {})[0], 401)
@@ -523,7 +534,7 @@ class HubTest(unittest.TestCase):
             self.assertEqual(self.request("GET", "/api/session", headers=cookie)[2]["seat"], seat)
         local = Auth(self.db)
         with self.assertRaisesRegex(AuthError, "invalid_seat"):
-            local.invite(5)
+            local.invite(11)
         with self.assertRaisesRegex(AuthError, "seat_active"):
             local.invite(1)
         first_bridge, _ = self.bridge(cookies[0])
@@ -541,7 +552,7 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/session", headers=replacement)[2]["name"], "교체 기기")
 
     def test_free_invites_race_for_last_seat_without_consuming_loser(self):
-        for seat in range(1, 4):
+        for seat in [s for s in range(1, 11) if s != 4]:  # seat 4 is the last free seat of ten
             self.pair(seat, f"비공개 팀원 {seat}")
         auth = self.hub.auth
         invites = [auth.invite(), auth.invite()]
@@ -549,7 +560,7 @@ class HubTest(unittest.TestCase):
         for token in invites:
             status, _, options = self.request("POST", "/api/seat-options", {"invite": token})
             self.assertEqual((status, options), (200, {"fixed_seat": None, "seats": [
-                {"seat": seat, "available": seat == 4} for seat in range(1, 5)
+                {"seat": seat, "available": seat == 4} for seat in range(1, 11)
             ]}))
             missing = self.request("POST", "/api/join", {"invite": token, "name": "동시 참가자"})
             self.assertEqual((missing[0], missing[2]), (400, {"error": "invalid_seat"}))
@@ -591,7 +602,7 @@ class HubTest(unittest.TestCase):
         open_invite = auth.invite()
         fixed = auth.invite(2)
         self.assertEqual(self.request("POST", "/api/seat-options", {"invite": fixed})[2], {
-            "fixed_seat": 2, "seats": [{"seat": seat, "available": True} for seat in range(1, 5)],
+            "fixed_seat": 2, "seats": [{"seat": seat, "available": True} for seat in range(1, 11)],
         })
         registration = {"invite": fixed, "name": "비공개 예약자"}
         wrong = self.request("POST", "/api/join", {**registration, "seat": 3})
@@ -599,7 +610,7 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/join", registration)[0], 201)
         self.assertEqual([row["seat"] for row in auth.pending()], [2])
         self.assertEqual(self.request("POST", "/api/seat-options", {"invite": open_invite})[2], {
-            "fixed_seat": None, "seats": [{"seat": seat, "available": seat != 2} for seat in range(1, 5)],
+            "fixed_seat": None, "seats": [{"seat": seat, "available": seat != 2} for seat in range(1, 11)],
         })
         clock[0] += REQUEST_SECONDS
         self.assertEqual(auth.pending(), [])

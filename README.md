@@ -1,18 +1,18 @@
 # Flowroom · 해커톤 협업방
 
-팀원 네 명이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 네 Builder 좌석에 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.5 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
+팀원(최대 10명)이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 연결된 Builder 좌석 전원에게 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.5 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
 
 **[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)**
 
 ## 1. 구조
 
 ```
-팀원 1~4 Gemini CLI ──room_start(주제)──▶ Main Agent (호스트 PC, seat 0, Fable 5.2)
+팀원 1~10 Gemini CLI ─room_start(주제)──▶ Main Agent (호스트 PC, seat 0, Fable 5.2)
                                              │ ① 주제 병합 → spec (심사 기준 A~D 포함)
-                                             │ ② 같은 명세를 Builder 1~4에게 각자 폴더(builder-N/)로 배정
+                                             │ ② 같은 명세를 Builder 1~N에게 각자 폴더(builder-N/)로 배정
                                              │    + Main 하위 에이전트(opus-worker·sonnet-coder)가 workspace/에서 기준 구현
                                              ▼
-                 Builder 1~4 (Claude Opus 5.5 또는 Codex, 각자 하위 에이전트 병렬) → room_submit
+                 Builder 1~N (Claude Opus 5.5 또는 Codex, 각자 하위 에이전트 병렬) → room_submit
                                              ▼
                  Builder 상호 검토 (1→2→…→N→1, peer_review) → 의견 반영해 개선·재제출
                                              ▼
@@ -28,11 +28,11 @@
 | 자리 | 누가 | 하는 일 |
 |---|---|---|
 | Main (seat 0) | 호스트 PC의 Claude Code | 설계·판정은 Fable 5.2, 분석·시험·비교는 하위 에이전트 `opus-worker`(Opus 5.5), 코드 작성은 `sonnet-coder`(Sonnet 5.5). 주제 병합, 배정, 비교, 재배포, 최종 판정. |
-| 1~4번 좌석 | 팀원 각자의 노트북 | 모두 Builder입니다. Gemini CLI는 주제를 보내는 역할만 하고, 실제 작업은 러너가 실행하는 Claude Code(Opus 5.5) 또는 Codex가 MCP로 합니다. |
+| 1~10번 좌석 | 팀원 각자의 노트북 | 모두 Builder입니다(최대 10석). Gemini CLI는 주제를 보내는 역할만 하고, 실제 작업은 러너가 실행하는 Claude Code(Opus 5.5) 또는 Codex가 MCP로 합니다. |
 
 ## 2. 작업 흐름 규칙
 
-1. **주제 병합**: 팀원이 `room_start(topic)`을 보내면 직접 요청 실행(v3)이 생깁니다. Main이 명세를 쓰기 전에 들어온 다른 주제는 같은 실행에 합쳐집니다. 네 좌석이 모두 보내거나 마지막 주제 후 90초가 지나면 Main이 명세를 씁니다. 해커톤이라 같은 주제가 여러 번 와도 하나로 합칩니다.
+1. **주제 병합**: 팀원이 `room_start(topic)`을 보내면 직접 요청 실행(v3)이 생깁니다. Main이 명세를 쓰기 전에 들어온 다른 주제는 같은 실행에 합쳐집니다. 10석이 모두 보내거나 마지막 주제 후 90초가 지나면 Main이 명세를 씁니다. 해커톤이라 같은 주제가 여러 번 와도 하나로 합칩니다.
 2. **병렬 배정**: Main은 같은 명세를 연결된 모든 Builder에게 각자의 폴더(`builder-1/` 등)로 배정하고, 동시에 자기 하위 에이전트로 `workspace/`에서 기준 구현과 시험을 만듭니다.
 3. **Builder 작업**: Builder는 `room_claim`으로 작업을 받고, 큰 작업은 하위 에이전트로 병렬 처리한 뒤 결과를 취합해 `room_artifact_put → room_submit`으로 Main에게 넘깁니다.
 4. **상호 검토**: Builder가 두 명 이상이면, 모두 제출한 뒤 각 Builder가 다음 Builder의 결과물(1→2→…→N→1)을 `room_artifact_get`으로 받아 실행해 보고 `room_post(kind='peer_review', task_id)`로 의견을 남깁니다. 모든 검토가 모이면 작업이 한 번 다시 열리고, 각 Builder는 자기 작업에 달린 의견을 반영해 개선·재제출합니다. 이 단계가 끝나기 전에는 Main이 후보를 낼 수 없습니다.
@@ -129,10 +129,11 @@ py -3 -B -m unittest discover -s tests -t .
 ## 8. 현재 상태 (2026-12-03)
 
 **동작**
-- 좌석 1~4는 모두 Builder입니다. Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.5, 하위 에이전트 병렬) 또는 Codex가 합니다.
+- 좌석은 최대 10석이고 모두 Builder입니다(4석 방의 기존 DB도 자동으로 10석으로 넓혀지며 멤버는 유지됩니다). Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.5, 하위 에이전트 병렬) 또는 Codex가 합니다.
 - Main은 Fable 5.2로 설계·판정하고 하위 에이전트 `opus-worker`(Opus 5.5)·`sonnet-coder`(Sonnet 5.5)로 기준 구현·시험·비교를 합니다. Tester·Reviewer 좌석 없이 Main이 직접 판정합니다(연결된 Tester·Reviewer가 있으면 그 보고도 판정에 반영됩니다).
 - Builder 상호 검토(서로의 결과물 실행·의견 → 개선·재제출)와 Main 통합본 하나만 결과물로 내는 흐름을 넣었습니다(엔진 시험으로 확인, 실제 방 종단 시험은 아직).
 - Builder 한 차례당 MCP 20회 한도, 차례당 15분(Main 20분) 제한과 1회 재시도, 17:00 제출 동결, 사용량 한도 시 Sonnet 전환과 선택형 알림을 넣었습니다.
+- 대시보드: 문서 인포그래픽 틀(상단 문서 머리줄·제목, 모델 카드 3장, 도는 루프 흐름도, 하단 OUTPUT·TOOLS·RULES)을 씌우고, 안쪽 에이전트 맵(Gemini 별·Main 행성)은 그대로 둡니다. 별은 미리 떠 있지 않고 팀원이 좌석에 연결될 때마다 떠올라 Main 주위에 고르게 자리 잡으며, 연결이 끊기면 사라집니다.
 - 호스트는 바탕화면 **호스트 시작**(ngrok 공유) 하나로 방 서버·LAN·외부 공유·Main 러너를 시작합니다. 아이콘 실행 → ngrok 주소 발급 → 외부 3개국 노드 HTTP 200을 확인했습니다(2026-12-03).
 
 **검증**
