@@ -7,4 +7,5 @@ __pycache__/
 /src/team-address.txt
 *.zip
 !/downloads/team-antigravity.zip
+!/downloads/flowroom-host.zip
 /downloads/.kit-*.tmp

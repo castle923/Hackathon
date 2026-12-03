@@ -2,7 +2,10 @@
 
 팀원(최대 10명)이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 연결된 Builder 좌석 전원에게 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.5 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
 
-**[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)**
+**[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)** · **[호스트용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/flowroom-host.zip)**
+
+- 팀원용(`team-antigravity.zip`): 각자 노트북에서 Gemini·Builder를 연결하는 실행기. 사용법은 "4. 팀원 연결".
+- 호스트용(`flowroom-host.zip`): 방 서버·대시보드·Main 러너 전체(`src/`와 이 안내서). 압축을 푼 `Flowroom-host` 폴더에서 `host-start.cmd`를 실행합니다. 사용법은 "3. 호스트 서버 켜기".
 
 ## 1. 구조
 
@@ -49,6 +52,10 @@
 
 ## 3. 호스트 서버 켜기 (Main PC)
 
+### 처음 설치 (새 호스트 PC)
+
+저장소를 내려받거나 [호스트용 ZIP](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/flowroom-host.zip)을 풉니다. Python 3과 Claude Code(로그인)가 필요하고, ngrok 공유를 쓰면 아래 "처음 한 번 ngrok 설정"을, 결과물 자동 업로드를 쓰면 `gh auth login`을 먼저 합니다. ZIP을 풀었다면 아래 명령의 `src\host-start.cmd`를 `Flowroom-host\host-start.cmd`로 바꿔 실행합니다. 방 기록(`.room-state\`)은 그 폴더 안에 새로 생깁니다.
+
 ### 바탕화면 아이콘 한 번
 
 바탕화면 **호스트 시작**을 더블클릭합니다. 아이콘은 아래 명령을 실행합니다.
@@ -78,8 +85,9 @@
 ### 관리자 화면에서 하는 일
 
 - **초대**: 사전 승인 초대 코드(20분, 1회용)를 발급해 팀원에게 주소와 함께 전달합니다. 명령으로는 `py -3 server.py --db .room-state\room.sqlite3 invite <좌석> --preapproved`.
-- **좌석 연결 끊기**: 0(Main)~4번 좌석의 세션·기기·브리지 연결을 끊습니다. 끊긴 좌석의 작업은 Main이 다른 Builder에게 재배정합니다.
+- **좌석 연결 끊기**: 0(Main)~10번 좌석의 세션·기기·브리지 연결을 끊습니다. 끊긴 좌석의 작업은 Main이 다른 Builder에게 재배정합니다.
 - **실행 숨기기**: 실행 목록에서 숨깁니다(기록은 남고 에이전트도 더 이상 따라가지 않음). 같은 곳에서 다시 표시할 수 있습니다.
+- **실행 중단**: 멈춘 실행(러너가 끊긴 실행, 예전 방식 실행 등)을 취소로 닫습니다. 진행 중인 실행만 목록에 나오고 확인 창을 거칩니다. 기록은 남지만 다시 열 수 없습니다. 명령으로는 `py -3 server.py --db .room-state\room.sqlite3 stop <실행 번호>`. 끝까지 진행된 실행은 Main 판정으로 자동으로 닫히므로 따로 할 일이 없습니다.
 - **요청 입력**: 새 실행 주제를 직접 입력할 수 있습니다.
 
 ## 4. 팀원 연결 (각자 노트북)
@@ -141,7 +149,7 @@ Gemini CLI 대신 Antigravity IDE 화면에서 주제를 보내고 진행 상황
 |---|---|
 | `src/` | 방 서버(`server.py`·`engine.py`·`auth.py`·`artifacts.py`), 웹 화면, 브리지·러너, 호스트 런처, 팀원 실행기(`.cmd`) |
 | `tests/` | 회귀 시험과 시험 기록(`tests/records/`) |
-| `downloads/` | 팀원용 ZIP (`py -3 src\package_kit.py`로 생성) |
+| `downloads/` | 팀원용 `team-antigravity.zip`과 호스트용 `flowroom-host.zip` (`py -3 src\package_kit.py`로 둘 다 다시 생성) |
 | `projects/`, `csv-verifier/` | 예제 프로젝트와 독립 검증기 |
 | 루트 `bridge.py`, `runner.py` | 이전 경로로 저장된 MCP 설정·러너 스크립트용 호환 파일 (실제 코드는 `src/`) |
 
