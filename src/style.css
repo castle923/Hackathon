@@ -202,6 +202,9 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
 .seat:nth-child(3) .seat-token { color: var(--seat-three); background: #fff2db; }
 .seat:nth-child(4) .seat-token { color: var(--seat-four); background: #fcecf4; }
 .seat[data-own=true] .seat-token { box-shadow: 0 0 0 1px currentColor; }
+.seat > div { display: grid; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.seat-free .seat-token { background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+.seat-free strong { color: var(--muted); font-weight: 700; }
 .seat strong, .seat small, .run-button span, .run-button small { display: block; overflow-wrap: anywhere; }
 .seat strong { font-size: .82rem; }
 .seat small, .run-button small { color: var(--muted); font-size: .73rem; }
@@ -1301,6 +1304,31 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 .main-node[data-welcome] > .agent-model { animation: main-welcome 1.2s ease; }
 @keyframes main-welcome { 40% { filter: brightness(1.35) drop-shadow(0 0 18px var(--node-glow, var(--primary))); } }
 @media (prefers-reduced-motion: reduce) { .map-canvas .seat-node, .constellation { transition: none; } .main-node[data-welcome] > .agent-model { animation: none; } }
+
+/* Main's sub-agents orbit the Main planet; they brighten and speed up while Main works on that part. */
+.main-moons { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.moon-orbit { position: absolute; left: 0; top: 0; width: 0; height: 0; animation: moon-orbit 26s linear infinite; }
+.moon-orbit[data-moon=sonnet] { animation-delay: -13s; }
+.moon { position: absolute; left: clamp(118px, 22cqw, 178px); top: 0; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 2px;
+  animation: moon-orbit 26s linear infinite reverse; }
+.moon-orbit[data-moon=sonnet] .moon { animation-delay: -13s; }
+.moon-body { width: 24px; height: 24px; border-radius: 50%; opacity: .55; transition: opacity .4s ease, box-shadow .4s ease;
+  background: radial-gradient(circle at 35% 30%, #fff 0 8%, #b9a4ff 30%, #5a3fb8 75%, #2a1d63); }
+.moon-orbit[data-moon=sonnet] .moon-body { background: radial-gradient(circle at 35% 30%, #fff 0 8%, #ffc08a 30%, #d0652a 75%, #6b2a0c); }
+.moon-label { display: grid; justify-items: center; padding: 1px 7px; border-radius: 7px; background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border: 1px solid var(--line); font-size: .74rem; line-height: 1.3; white-space: nowrap; opacity: .7; transition: opacity .4s ease; }
+.moon-label small { color: var(--muted); font-size: .68rem; }
+.moon-orbit[data-busy=true] { animation-duration: 9s; }
+.moon-orbit[data-busy=true] .moon { animation-duration: 9s; }
+.moon-orbit[data-busy=true] .moon-body { opacity: 1; box-shadow: 0 0 12px 3px color-mix(in srgb, #b9a4ff 70%, transparent); }
+.moon-orbit[data-moon=sonnet][data-busy=true] .moon-body { box-shadow: 0 0 12px 3px color-mix(in srgb, #ffc08a 70%, transparent); }
+.moon-orbit[data-busy=true] .moon-label { opacity: 1; border-color: var(--primary); }
+@keyframes moon-orbit { to { transform: rotate(360deg); } }
+/* Without motion the moons rest on opposite sides of Main instead of on top of each other. */
+.moon-orbit[data-moon=opus] { rotate: 205deg; } .moon-orbit[data-moon=opus] .moon { rotate: -205deg; }
+.moon-orbit[data-moon=sonnet] { rotate: 25deg; } .moon-orbit[data-moon=sonnet] .moon { rotate: -25deg; }
+@media (prefers-reduced-motion: reduce) { .moon-orbit, .moon { animation: none; } }
+#agent-map[data-motion-enabled=false] :is(.moon-orbit, .moon) { animation: none; }
 
 /* Document infographic frame around the existing map. */
 .doc-hero, .doc-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
