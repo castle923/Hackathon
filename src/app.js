@@ -241,17 +241,21 @@ for (const seat of SEATS.slice(4)) {
 }
 let presentKey = null;
 // Place the connected seats evenly on an ellipse around Main; empty seats stay hidden until someone joins.
+let seatsPortrait = null;
 function layoutSeats(present) {
   const key = present.join(",");
-  if (key === presentKey) return;
+  // A tall (phone) map has no room beside Main, so seats spread further up and down to clear its planet and name.
+  const portrait = mapCanvas.clientHeight > mapCanvas.clientWidth;
+  if (key === presentKey && portrait === seatsPortrait) return;
   const joined = presentKey !== null && present.some((seat) => !presentKey.split(",").includes(String(seat)));
   presentKey = key;
+  seatsPortrait = portrait;
   mapCanvas.dataset.seatCount = String(present.length);
   present.forEach((seat, index) => {
     const angle = (-135 + index * 360 / present.length) * Math.PI / 180;
     const node = mapNode(String(seat));
     node.style.left = `${50 + Math.cos(angle) * 41}%`;
-    node.style.top = `${50 + Math.sin(angle) * 37}%`;
+    node.style.top = `${50 + Math.sin(angle) * (portrait ? 46 : 37)}%`;
   });
   for (const seat of SEATS) {
     const on = present.includes(seat);
@@ -269,6 +273,10 @@ function layoutSeats(present) {
   const follow = () => { layoutConstellations(); if (performance.now() - started < 1000) requestAnimationFrame(follow); };
   requestAnimationFrame(follow);
 }
+// Turning a phone or resizing the window can flip the map between wide and tall.
+new ResizeObserver(() => {
+  if (presentKey !== null) layoutSeats(presentKey ? presentKey.split(",").map(Number) : []);
+}).observe(mapCanvas);
 const demoStars = [
   {id: -7, assignee: 2, provider: "codex", title: "예시 · 화면 구현"},
   {id: -6, assignee: 3, provider: "claude", title: "예시 · 데이터 처리"},
@@ -1535,7 +1543,11 @@ function renderWorkflow(run, events, tasks) {
   const activeState = interrupted ? "stopped" : ({ accepted: "done", blocked: "blocked" }[run?.stage] ?? "current");
   const descriptions = { done: "완료", stopped: "중단", current: "진행 중", pending: "대기", blocked: "차단" };
   const list = byId("workflow-steps");
-  if (list.children.length !== names.length) list.replaceChildren();
+  // Rebuild when the flow changes, not only the step count: two flows can both have four steps.
+  if (list.dataset.names !== names.join("|")) {
+    list.replaceChildren();
+    list.dataset.names = names.join("|");
+  }
   list.style.setProperty("--step-count", names.length);
   names.forEach((name, i) => {
     let item = list.children[i];
@@ -1878,7 +1890,8 @@ function renderMapMetrics(map, live, run, tasks, events, stale) {
   const direct = run?.workflow_version === 3;
   const reports = hasCurrentCandidate ? events.filter((e) => ["test_report", "review"].includes(e.kind) && e.body.round === run?.round) : [];
   const values = live && direct ? {
-    discussion: { value: new Set(events.filter((e) => ["start", "input"].includes(e.kind)).map((e) => e.seat)).size, total: 4, unit: "요청한 좌석 · 병합" },
+    // Out of the seats that are filled now (up to ten), not a fixed four.
+    discussion: { value: new Set(events.filter((e) => ["start", "input"].includes(e.kind)).map((e) => e.seat)).size, total: Math.max(1, state.members.length), unit: "요청한 좌석 · 병합" },
     build: { value: tasks.filter((t) => t.status === "done").length, total: tasks.length, unit: "완료된 작업" },
     review: { value: new Set(reports.map((e) => e.kind)).size, total: 2, unit: hasCurrentCandidate ? `${run?.round || 1}회차 시험·검토 보고` : "후보 시험·검토 대기" },
   } : live ? {
@@ -2549,12 +2562,13 @@ setInterval(() => {
 
     if (typeof IntersectionObserver !== "undefined") {
       const viewport = new IntersectionObserver((records) => {
-        const preview = records.find(({target}) => target === detail);
+        // One batch can hold several records for the same element (scrolled out and back in); the last one is current.
+        const preview = records.findLast(({target}) => target === detail);
         if (preview) detailInView = preview.isIntersecting && preview.intersectionRatio > 0;
         for (const record of records) {
           if (record.target === detail) continue;
           const entry = entries.find(({canvas}) => canvas === record.target);
-          entry.inView = record.isIntersecting && record.intersectionRatio > 0;
+          if (entry) entry.inView = record.isIntersecting && record.intersectionRatio > 0;
         }
         for (const entry of entries) {
           if (!entry.inView && !(detailInView && entry.id === view.target)) {

@@ -32,10 +32,12 @@ EDGE = Path(os.environ.get('PROGRAMFILES(X86)', r'C:\Program Files (x86)')) / 'M
 PRIVATE_TOPIC = '격리 시험의 다른 실행'
 PRIVATE_EVENT = '다른 실행에서만 볼 수 있는 기록'
 LIVE_TOPIC = '격리 브라우저에서 CSV 정리 도구 만들기'
+DIRECT_TOPIC = '격리 브라우저에서 바로 요청한 주제'
 JOIN_NAME = '격리 브라우저 팀원'
 UPDATED_NAME = '수정한 테스트 팀원'
 PARENT_TASK = 'CSV 집계 구현'
 CHILD_TASK = '독립 검산 자료'
+SEAT_IDS = [str(seat) for seat in range(1, 11)]  # the room has ten Builder seats
 
 
 class CDP:
@@ -101,9 +103,9 @@ class CDP:
             nodes:[...document.querySelectorAll('#agent-map [data-map-node]')].map(n=>[n.tagName,n.dataset.mapNode]),
             edges:document.querySelectorAll('#agent-map [data-map-edge]').length,
             selected:document.querySelectorAll('#agent-map [data-map-node][aria-pressed=true]').length})""")
-        expected = {('BUTTON', name) for name in ('main', '1', '2', '3', '4')}
-        assert shape['maps'] == 1 and shape['edges'] == 4 and shape['selected'] == 1, shape
-        assert len(shape['nodes']) == 5 and set(map(tuple, shape['nodes'])) == expected, shape
+        expected = {('BUTTON', name) for name in ('main', *SEAT_IDS)}
+        assert shape['maps'] == 1 and shape['edges'] == len(SEAT_IDS) and shape['selected'] == 1, shape
+        assert len(shape['nodes']) == len(SEAT_IDS) + 1 and set(map(tuple, shape['nodes'])) == expected, shape
 
     async def constellation(self):
         expression = """(() => {
@@ -122,10 +124,10 @@ class CDP:
             });})()"""
         for _ in range(30):
             result = await self.evaluate(expression)
-            if len(result) == 4 and all(x.get('edge') == x['id'] and x['stars'] == 2 and x['start'] < 8 and x['end'] < 8 for x in result):
+            if len(result) == len(SEAT_IDS) and all(x.get('edge') == x['id'] and x['stars'] == 2 and x['start'] < 8 and x['end'] < 8 for x in result):
                 break
             await asyncio.sleep(.1)
-        assert {x['id'] for x in result} == {'1', '2', '3', '4'}, result
+        assert {x['id'] for x in result} == set(SEAT_IDS), result
         assert all(x.get('edge') == x['id'] and x['stars'] == 2 and x['start'] < 8 and x['end'] < 8 for x in result), result
 
     async def map_select(self, name, key=None):
@@ -213,8 +215,9 @@ class CDP:
         print(f"Camera {start:.2f} -> {end:.2f}: {len(middle)} intermediate rendered frames", flush=True)
 
     async def map_models(self):
-        await self.until("[...document.querySelectorAll('#agent-map canvas.agent-model')].filter(c => c.dataset.rendered === '3d').length === 5")
-        models = await self.evaluate("""[...document.querySelectorAll('#agent-map canvas.agent-model')].map(canvas => {
+        # Main planet and the ten seat stars; Main's sub-agent moons are checked with the planet's orbit.
+        await self.until("[...document.querySelectorAll('#agent-map canvas.agent-model')].filter(c => !c.closest('.moon') && c.dataset.rendered === '3d').length === 11")
+        models = await self.evaluate("""[...document.querySelectorAll('#agent-map canvas.agent-model')].filter(c => !c.closest('.moon')).map(canvas => {
             const r = canvas.getBoundingClientRect();
             const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
             let opaque = 0, clear = 0, hash = 2166136261, core = 2166136261;
@@ -237,7 +240,7 @@ class CDP:
             return {node:canvas.closest('[data-map-node]')?.dataset.mapNode, width:r.width, height:r.height,
                 rendered:canvas.dataset.rendered, opaque, clear, hash, core, axes, diagonals, ring};
         })""")
-        assert {m['node'] for m in models} == {'main', '1', '2', '3', '4'}, models
+        assert {m['node'] for m in models} == {'main', *SEAT_IDS}, models
         assert all(m['rendered'] == '3d' and m['width'] > 0 and m['height'] > 0 for m in models), models
         assert all(m['opaque'] > 0 and m['clear'] > 0 for m in models), 'model canvases must contain nonblank shapes'
         for model in models:
@@ -245,19 +248,21 @@ class CDP:
             diagonal_count = sum(alpha > 10 for alpha in model['diagonals'])
             assert diagonal_count >= 3 if model['node'] == 'main' else diagonal_count <= 1, model
             assert max(model['ring']) > 5 if model['node'] == 'main' else max(model['ring']) <= 5, model
-        assert len({m['hash'] for m in models}) == 5, 'model canvases must contain distinct rendered images'
+        assert len({m['hash'] for m in models}) == len(models), 'model canvases must contain distinct rendered images'
         return {m['node']: {'core':m['core'], 'full':m['hash']} for m in models}
 
     async def orbit_hashes(self):
         return await self.evaluate("""(() => {const map=document.querySelector('#agent-map');
-            const hash=(canvas,threshold)=>{if (!canvas || !canvas.getClientRects().length) return null;
+            // Off-screen canvases are not animated (IntersectionObserver), so only sample what is on screen.
+            const hash=(canvas,threshold)=>{const r=canvas?.getBoundingClientRect();
+                if (!canvas || !canvas.getClientRects().length || r.bottom <= 0 || r.top >= innerHeight) return null;
                 const w=canvas.width,h=canvas.height,p=canvas.getContext('2d').getImageData(0,0,w,h).data;
                 let value=2166136261; for (let y=0; y<h; y++) for (let x=0; x<w; x++) {
                     if (Math.abs(x-w/2)<h*threshold) continue;
                     const i=(y*w+x)*4; for (let c=0;c<4;c++) value=Math.imul(value ^ p[i+c],16777619) >>> 0;
                 } return value;};
             return {map:hash(map.querySelector('[data-map-node=main] canvas'),.48),
-                detail:map.dataset.selectedNode === 'main' ? hash(document.querySelector('#smoke-detail'),.40) : null};})()""")
+                detail:map.dataset.selectedNode === 'main' ? hash(document.querySelector('#smoke-detail'),0) : null};})()""")
 
     async def model_motion(self, moving):
         await self.call('Page.bringToFront')
@@ -269,7 +274,7 @@ class CDP:
         orbit = await self.orbit_hashes()
         orbit_samples = {key:{value} for key,value in orbit.items() if value is not None}
         changes = {node: False for node in first}
-        deadline = time.monotonic() + (2 if moving else .5)
+        deadline = time.monotonic() + (4 if moving else .5)  # thirteen canvases share the frame budget
         while True:
             await asyncio.sleep(.15 if moving else .5)
             sample = await self.map_models()
@@ -281,13 +286,15 @@ class CDP:
                 changes[node] |= (first[node]['core'] != sample[node]['core'] if moving else first[node] != sample[node])
             if not moving or (all(changes.values()) and all(len(values) >= 3 for values in orbit_samples.values())) or time.monotonic() >= deadline:
                 break
-        state = await self.evaluate("({hidden:document.hidden, visibility:document.visibilityState, enabled:cameraMotionEnabled(), pressed:document.querySelector('#map-motion-toggle').getAttribute('aria-pressed')})")
+        state = await self.evaluate("({hidden:document.hidden, visibility:document.visibilityState, enabled:cameraMotionEnabled(), pressed:document.querySelector('#map-motion-toggle').getAttribute('aria-pressed'), detail:(()=>{const d=document.querySelector('#smoke-detail'), r=d.getBoundingClientRect(); return {rendered:d.dataset.rendered, top:r.top, bottom:r.bottom, left:r.left, right:r.right, w:d.width, h:d.height, vw:innerWidth, vh:innerHeight, scrollY, panelHidden:d.closest('[hidden]')?.id ?? null};})()})")
         assert all(value == moving for value in changes.values()), (moving, changes, state)
         assert all(len(values) >= 3 if moving else len(values) == 1 for values in orbit_samples.values()), (moving, orbit_samples, state)
         print(f'Orbit samples (map/detail): { {key:len(values) for key,values in orbit_samples.items()} }', flush=True)
         print(f"Smoke model inner pixels {'change' if moving else 'stay fixed'} for all five", flush=True)
 
     async def smoke_detail(self, main=False):
+        # The detail preview sits below the map in the document layout and only renders while on screen.
+        await self.evaluate("document.querySelector('#smoke-detail').scrollIntoView({block:'center', behavior:'instant'})")
         await self.until("document.querySelector('#smoke-detail[data-rendered=\"3d\"]')?.getClientRects().length > 0")
         detail = await self.evaluate("""(() => {const canvas=document.querySelector('#smoke-detail');
             const r=canvas.getBoundingClientRect(), w=canvas.width, h=canvas.height, p=canvas.getContext('2d').getImageData(0,0,w,h).data;
@@ -337,15 +344,17 @@ class CDP:
             return {stars,labels};})()""")
 
     async def map_on_mobile(self):
-        assert await self.evaluate("""[...document.querySelectorAll('#agent-map button[data-map-node]')].every(node=>{
+        # Seats nobody is connected to are hidden (visibility: hidden) and parked; only shown nodes must fit.
+        outside = await self.evaluate("""[...document.querySelectorAll('#agent-map button[data-map-node]:not([data-present=false])')].filter(node=>{
             const bounds = node.getBoundingClientRect();
-            return bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.right <= innerWidth;
-        })"""), 'an agent map button falls outside the mobile width'
+            return !(bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.right <= innerWidth);
+        }).map(node=>{const b=node.getBoundingClientRect(); return [node.dataset.mapNode, node.dataset.present, Math.round(b.left), Math.round(b.right), Math.round(b.width), innerWidth];})""")
+        assert not outside, f'agent map buttons fall outside the mobile width: {outside}'
 
     async def overview_geometry(self):
         info = await self.evaluate("""(() => {const map=document.querySelector('#agent-map'), canvas=map.querySelector('.map-canvas');
             const hint=map.querySelector('#map-hint'), toolbar=map.querySelector('.map-camera-controls').getBoundingClientRect();
-            const labels=[...map.querySelectorAll('.seat-node')].map(node=>{const a=node.querySelector('canvas').getBoundingClientRect();
+            const labels=[...map.querySelectorAll('.seat-node[data-present=true]')].map(node=>{const a=node.querySelector('canvas').getBoundingClientRect();
                 const b=node.querySelector('.node-copy').getBoundingClientRect(); return {width:b.width,offset:Math.abs((a.left+a.right-b.left-b.right)/2)};});
             return {hintOutside:!canvas.contains(hint),toolbar:{width:toolbar.width,height:toolbar.height},labels};})()""")
         assert info['hintOutside'] and len(info['labels']) == 4, info
@@ -386,13 +395,15 @@ class CDP:
             await self.call('Emulation.setTouchEmulationEnabled', {'enabled':False})
 
     async def mobile_layout(self):
+        # Seats glide (0.8 s) to their phone positions after a resize; measure once they have settled.
+        await asyncio.sleep(1.2)
         geometry = await self.evaluate("""(() => {const map=document.querySelector('#agent-map'), rect=e=>{const r=e.getBoundingClientRect();
             return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
-            return {nodes:[...map.querySelectorAll('[data-map-node]')].map(rect), controls:rect(map.querySelector('.map-camera-controls')),
+            return {nodes:[...map.querySelectorAll('[data-map-node]:not([data-present=false])')].map(rect), controls:rect(map.querySelector('.map-camera-controls')),
                 targets:[...map.querySelectorAll('.map-camera-controls :is(button,a)')].filter(e=>e.getClientRects().length).map(rect)};})()""")
         def overlap(a, b):
             return min(a['right'], b['right']) > max(a['left'], b['left']) + 1 and min(a['bottom'], b['bottom']) > max(a['top'], b['top']) + 1
-        assert len(geometry['nodes']) == 5, geometry
+        assert len(geometry['nodes']) == 5, geometry  # Main and the four connected seats; empty seats are hidden
         assert not any(overlap(a, b) for i, a in enumerate(geometry['nodes']) for b in geometry['nodes'][i+1:]), geometry
         assert not any(overlap(node, geometry['controls']) for node in geometry['nodes']), geometry
         assert all(t['right']-t['left'] >= 44 and t['bottom']-t['top'] >= 44 for t in geometry['targets']), geometry
@@ -548,7 +559,7 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.call('Network.enable')
         version = (await cdp.call('Browser.getVersion'))['product']
         live = LiveRun(hub)
-        other_run = live.call('start', topic=PRIVATE_TOPIC)['run_id']
+        other_run = live.call('start', topic=PRIVATE_TOPIC, mode='proposal')['run_id']
         other_event = live.post(other_run, 'proposal', PRIVATE_EVENT, seat=1)
         await cdp.viewport(1440, 960)
         await cdp.call('Network.setBlockedURLs', {'urls': [f'http://127.0.0.1:{port}/api/session']})
@@ -564,10 +575,16 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.overview_geometry()
         await cdp.map_help()
         assert await cdp.evaluate("[...document.querySelectorAll('#agent-map [data-node-status]')].every(e=>{const r=e.getBoundingClientRect(), line=parseFloat(getComputedStyle(e).lineHeight);return r.height <= line+1;})")
-        assert await cdp.evaluate("""[...document.querySelectorAll('#agent-map canvas.agent-model')].length === 5 &&
-            [...document.querySelectorAll('#agent-map canvas.agent-model')].every(c=>{const r=c.getBoundingClientRect();
-                const m=new DOMMatrixReadOnly(getComputedStyle(c).transform); return r.width > 0 && Math.abs(m.a-.85)<.001;}) &&
-            getComputedStyle(document.querySelector('#smoke-detail')).transform === 'none'""")
+        # Main planet at .85, its two sub-agent moons unscaled, ten smaller Gemini seat stars at .7.
+        assert await cdp.evaluate("""(() => {const all=[...document.querySelectorAll('#agent-map canvas.agent-model')];
+            const moons=[...document.querySelectorAll('#agent-map .main-moons .moon > canvas.agent-model')];
+            const scale=c=>new DOMMatrixReadOnly(getComputedStyle(c).transform).a;
+            const planet=all.filter(c=>c.closest('[data-map-node=main]') && !moons.includes(c));
+            const seats=all.filter(c=>c.closest('.seat-node'));
+            return all.length === 13 && moons.length === 2 && planet.length === 1 && seats.length === 10 &&
+                all.every(c=>c.getBoundingClientRect().width > 0) && Math.abs(scale(planet[0])-.85)<.001 &&
+                seats.every(c=>Math.abs(scale(c)-.7)<.001) &&
+                getComputedStyle(document.querySelector('#smoke-detail')).transform === 'none';})()""")
         await cdp.constellation()
         await cdp.map_models()
         await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]})
@@ -729,9 +746,9 @@ async def scenario(port, hub, browser, profile, screenshots):
         invite = hub.auth.invite()
         await cdp.evaluate(f"""{{const input = document.querySelector('#invite'); input.value = {json.dumps(invite)};
             input.dispatchEvent(new Event('input', {{bubbles:true}})); document.querySelector('#check-seats').click();}}""")
-        await cdp.until("!document.querySelector('#join-seat-options').hidden && document.querySelectorAll('#join-seat-options input[name=seat]').length === 4")
+        await cdp.until("!document.querySelector('#join-seat-options').hidden && document.querySelectorAll('#join-seat-options input[name=seat]').length === 10")
         assert await cdp.evaluate("[...document.querySelectorAll('#join-seat-options input[name=seat]')].map(input => [input.value, input.checked, input.disabled])") == [
-            [str(seat), False, False] for seat in range(1, 5)
+            [seat, False, False] for seat in SEAT_IDS
         ]
         await cdp.evaluate(f"""{{document.querySelector('#join-seat-options input[value=\"1\"]').click();
             const input = document.querySelector('#name'); input.value = {json.dumps(JOIN_NAME)};
@@ -765,11 +782,21 @@ async def scenario(port, hub, browser, profile, screenshots):
         assert await cdp.evaluate("document.querySelector('#preview-panel').getClientRects().length") == 0
         await cdp.evaluate("document.querySelector('#compose-panel summary').click()")
         await cdp.until("document.querySelector('#topic').getClientRects().length > 0")
-        await cdp.evaluate(f"document.querySelector('#topic').value={json.dumps(LIVE_TOPIC)}; document.querySelector('#start-form button[type=submit]').click()")
-        await cdp.until(f"document.querySelector('#topic-heading').textContent === {json.dumps(LIVE_TOPIC)}")
+        # A topic typed in the browser is a direct request: the central Main Agent merges it into one spec.
+        await cdp.evaluate(f"document.querySelector('#topic').value={json.dumps(DIRECT_TOPIC)}; document.querySelector('#start-form button[type=submit]').click()")
+        await cdp.until(f"document.querySelector('#topic-heading').textContent === {json.dumps(DIRECT_TOPIC)}")
         assert await cdp.evaluate("document.querySelector('#run-notice').textContent.includes('만들었습니다')")
-        assert await cdp.evaluate("[...document.querySelectorAll('#workflow-steps li')].map(e=>e.textContent.trim())") == ['Planner','Builder','Reviewer','Tester','Docs']
-        assert await cdp.evaluate("document.querySelectorAll('#workflow-steps [aria-current=step]').length === 1 && document.querySelector('#workflow-steps [aria-current=step]').textContent.trim() === 'Planner'")
+        steps = await cdp.evaluate("[...document.querySelectorAll('#workflow-steps li')].map(e=>e.textContent.trim())")
+        assert steps == ['요청 병합','구현','시험·검토','Main 판정'], (steps, [(r['id'], r['topic'][:12], r['workflow_version'], r['stage']) for r in live.call('read', after=0)['runs']])
+        assert await cdp.evaluate("document.querySelectorAll('#workflow-steps [aria-current=step]').length === 1 && document.querySelector('#workflow-steps [aria-current=step]').textContent.trim() === '요청 병합'")
+        # The rest of this scenario walks the opt-in five-role flow (Planner, Builder, Reviewer, Tester, Docs) on its own run.
+        legacy = live.call('start', topic=LIVE_TOPIC, mode='proposal', seat=1, role='planner')['run_id']
+        # Seats 2-4 act through the backend below; seat them so their stars are on the map, as connected members are.
+        for seat in (2, 3, 4):
+            joined = hub.auth.join({'invite': hub.auth.invite(seat, preapproved=True), 'name': f'{seat}번 시험 팀원', 'seat': seat})
+            hub.auth.exchange({'request_id': joined['request_id'], 'secret': joined['secret']})
+        await cdp.until(f"[...document.querySelectorAll('#runs button, #runs a, #runs [data-run]')].some(e=>e.textContent.includes({json.dumps(LIVE_TOPIC)}))")
+        assert await cdp.evaluate("[...document.querySelectorAll('#workflow-steps li')].length") == 4
         await cdp.call('Page.reload')
         await cdp.until(f"!document.querySelector('#room-view').hidden && document.querySelector('#topic-heading').textContent === {json.dumps(LIVE_TOPIC)}")
         await cdp.until(f"document.querySelector('#seats').textContent.includes({json.dumps(UPDATED_NAME)})")
@@ -1037,18 +1064,20 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.evaluate("document.querySelector('#compose-panel').open=true; document.querySelector('#topic').value='관리자 시작 확인'; document.querySelector('#start-form button[type=submit]').click()")
         await cdp.until("document.querySelector('#topic-heading').textContent === '관리자 시작 확인'")
         assert CHILD_TASK not in (await cdp.map_select('3'))['list']
-        await cdp.map_metrics('0/4', '—', '0/4')
+        # The host's topic is a direct request: one request so far out of the three seats still filled (seat 1 left), two report kinds to come.
+        await cdp.map_metrics('1/3', '—', '0/2')
         await cdp.map_motion('1', 'unknown', '활동 미확인')
         admin_run = next(r['id'] for r in live.call('read')['runs'] if r['topic'] == '관리자 시작 확인')
-        qid = live.call('ask', seat=2, role='planner', run_id=admin_run,
+        # In a direct run the central Main Agent (seat 0) is the one that asks the host.
+        qid = live.call('ask', seat=0, role='main', agent_provider='claude', run_id=admin_run,
                         text='집계 기준을 선택해 주세요.')['question_id']
         await cdp.until("!document.querySelector('#answer-form').hidden && document.querySelector('#room-questions').textContent.includes('집계 기준')")
         await cdp.evaluate("document.querySelector('#answer-text').value='구역별로 집계하세요.'; document.querySelector('#answer-form').requestSubmit()")
         await cdp.until("document.querySelector('#answer-form').hidden && document.querySelector('#room-questions').textContent.includes('운영자 답변 · 구역별로 집계하세요.')")
-        job = live.call('runner_next', seat=2, role='planner', run_id=admin_run)
+        job = live.call('runner_next', seat=0, role='main', agent_provider='claude', run_id=admin_run)
         assert job['runnable'] and job['context']['question']['id'] == qid
         with hub.auth.transaction() as conn:
-            assert not conn.execute("SELECT 1 FROM seats WHERE active=1").fetchone()
+            assert not conn.execute("SELECT 1 FROM seats WHERE seat=1 AND active=1").fetchone()
         await cdp.call('Network.clearBrowserCookies')
         await cdp.call('Page.navigate', {'url': 'about:blank'})
         await cdp.call('Page.navigate', {'url': f'http://127.0.0.1:{port}/#admin={hub.auth.admin_code()}'})
@@ -1074,10 +1103,11 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.evaluate(f"""{{const input = document.querySelector('#invite'); input.value = {json.dumps(host_invite)};
             input.dispatchEvent(new Event('input', {{bubbles:true}})); document.querySelector('#check-seats').click();}}""")
         await cdp.until("!document.querySelector('#join-seat-options').hidden")
-        await cdp.evaluate(f"""{{document.querySelector('#join-seat-options input[value="2"]').click();
+        # Seats 2-4 are taken by the test members above, so the new browser takes an empty seat.
+        await cdp.evaluate(f"""{{document.querySelector('#join-seat-options input[value="5"]').click();
             const input = document.querySelector('#name'); input.value = {json.dumps(JOIN_NAME)};
             input.dispatchEvent(new Event('input', {{bubbles:true}})); document.querySelector('#join-submit').click();}}""")
-        await cdp.until("!document.querySelector('#room-view').hidden && document.querySelector('#connection').textContent.includes('2번')")
+        await cdp.until("!document.querySelector('#room-view').hidden && document.querySelector('#connection').textContent.includes('5번')")
         assert not hub.auth.pending()
         assert await cdp.evaluate("document.querySelector('#pairing').hidden && document.querySelector('#mobile-connect').hidden")
         assert not cdp.errors, cdp.errors
