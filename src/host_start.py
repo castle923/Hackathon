@@ -94,7 +94,7 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
      (예: `builder-1/`, `builder-2/`)로 `room_delegate(title, paths, assignee, provider)` 배정한다. 동시에 내 하위 에이전트
      (`opus-worker`, `sonnet-coder`)를 Agent 도구로 병렬 실행해 `workspace/`에서 같은 주제의 기준 구현·시험을 만든다.
      재배정 지시면 `room_delegate(task_id, assignee, provider)`를 쓴다.
-   - (Builder 상호 검토) 첫 라운드에만, 모든 Builder가 제출하면 서로의 결과물을 검토하고 한 번 개선해 재제출한다. 그동안 기다린다. 마지막 제출 후 20분 안에 끝나지 않거나 16:00이 지나면 건너뛴다.
+   - (Builder 상호 검토) 첫 라운드에만, 모든 Builder가 제출하면 서로의 결과물을 검토하고 한 번 개선해 재제출한다. 그동안 기다린다. 오래 걸리거나 시각이 늦으면 방이 건너뛰고 바로 통합 차례를 준다.
    - `candidate`: Builder 결과물과 `workspace/` 기준 구현을 비교해 좋은 부분만 골라 **하나의 프로젝트**로 통합한다
      (`sonnet-coder` 통합, `opus-worker` 실행 확인). `builder-N/` 구조는 남기지 않는다. `room_main_put(files)`로 올리고
      받은 artifact로 `room_candidate`를 제출한다. 최종 결과물은 이 통합본 하나뿐이다.
@@ -109,7 +109,7 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
 
 ## 해커톤 일정
 - 14:00~17:00 세션 중(40분)에는 사람이 개입할 수 없다. 세션 사이 20분에만 사람이 확인한다.
-- 16:45(판정 마감) 이후에는 revise하지 않고, 제출하지 않은 Builder를 기다리지 않고 지금까지의 결과로 통합 후보를 내 decide한다.
+- 차례 지시에 '판정 마감'이 붙으면 revise하지 않고, 제출하지 않은 Builder를 기다리지 않고 지금까지의 결과로 통합 후보를 내 decide한다. 마감 시각은 방이 정한다.
 - 17:00 이후에는 새 기능을 배정하지 않고 통합·버그 수정·README 근거 정리만 한다. 17:30 제출 마감 전에 accepted를 낸다.
 
 ## 심사 기준 (A + B + C) × D
@@ -287,7 +287,16 @@ def main(argv=None):
     parser.add_argument('--no-main', action='store_true', help='Main Agent 러너를 시작하지 않음')
     parser.add_argument('--no-browser', action='store_true', help='관리자 화면을 자동으로 열지 않음')
     parser.add_argument('--main-client', default='claude', choices=('claude',), help='Main Agent CLI')
+    parser.add_argument('--event-date', help='행사 날짜(YYYY-MM-DD). 상호 검토 생략·판정 마감·제출 동결 시각 규칙을 이 날에만 적용')
     args = parser.parse_args(argv)
+    if args.event_date is not None:
+        try:
+            time.strptime(args.event_date, '%Y-%m-%d')
+        except ValueError:
+            parser.error('--event-date는 YYYY-MM-DD 형식이어야 합니다.')
+        os.environ['FLOWROOM_EVENT_DATE'] = args.event_date  # the room server and main runner inherit it
+    if not os.environ.get('FLOWROOM_EVENT_DATE'):
+        log('행사 날짜(--event-date)가 없어 16:00 상호 검토 생략·16:45 판정 마감 규칙이 매일 적용됩니다. 저녁 리허설이면 날짜를 지정하세요.')
     try:
         run(args)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

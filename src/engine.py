@@ -16,10 +16,12 @@ FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after w
 DECIDE_BY = os.environ.get('FLOWROOM_DECIDE_BY', '16:45')  # local HH:MM after which main must close with what it has; '' turns it off.
 PEER_UNTIL = os.environ.get('FLOWROOM_PEER_UNTIL', '16:00')  # local HH:MM after which builders skip peer review; '' keeps it all day.
 PEER_WAIT_SECONDS = 20 * 60  # peer review is dropped if it is not finished this long after the last builder submitted.
+EVENT_DATE = os.environ.get('FLOWROOM_EVENT_DATE', '')  # YYYY-MM-DD: the clock rules above apply only that day; '' applies them every day.
 
 
 def _past(clock, now=None):
-    """True once the local time reaches clock (HH:MM); an empty or malformed clock is never reached."""
+    """True once the local time reaches clock (HH:MM); an empty or malformed clock is never reached.
+    With EVENT_DATE set the rules hold only on that day, so an evening rehearsal before it runs the normal flow."""
     if not clock:
         return False
     try:
@@ -27,6 +29,8 @@ def _past(clock, now=None):
     except ValueError:
         return False
     local = time.localtime(now if now is not None else time.time())
+    if EVENT_DATE and time.strftime('%Y-%m-%d', local) != EVENT_DATE:
+        return False
     return (local.tm_hour, local.tm_min) >= (hour, minute)
 
 
@@ -242,6 +246,10 @@ class Engine:
                 action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, orphaned))
                 instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
                                'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
+            elif not tasks and due:
+                action, instruction, discriminator = 'candidate', ('판정 마감이 지나 Builder에게 배정하지 않습니다. 하위 에이전트로 workspace/에서 '
+                                                                   '명세의 핵심 기능만 구현·실행 확인한 뒤 room_main_put(files)으로 올리고 room_candidate를 제출하세요.'
+                                                                   + freeze_note(now) + decide_note(now)), 'due-empty'
             elif not tasks:
                 action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
                                                                   '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
@@ -254,6 +262,10 @@ class Engine:
                                                     '받은 artifact로 room_candidate를 제출하세요.' + freeze_note(now) + decide_note(now))
                 if due and not all(t['status'] == 'done' for t in tasks):
                     instruction += ' 아직 제출하지 않은 Builder는 기다리지 마세요.'
+                if row['round'] == 0 and not self._peer_state(db, run, 0)[0] and db.execute(
+                        "SELECT 1 FROM events WHERE run_id=? AND kind='peer_review'", (run,)).fetchone():
+                    # Peer review was cut short: builders never got to apply it, so main uses it while integrating.
+                    instruction += ' 상호 검토가 끝나지 못했습니다. references의 peer_review 의견을 통합에 반영하세요.'
                 discriminator = ('due-' if due else '') + hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
         elif active and direct and stage == 'review':
             current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind IN ('review','test_report')", (run,)) if json.loads(e['body']).get('round') == row['round']]
@@ -288,6 +300,8 @@ class Engine:
                 action, instruction = stage, f'{stage} 발언을 작성하세요.'
         elif active and stage == 'spec' and coordinator and allowed_planner:
             action, instruction = 'spec', '종합안 spec을 작성하세요.'
+        elif active and stage == 'work' and role == 'builder' and direct and decision_due(now):
+            instruction = '판정 마감이 지나 Main이 지금까지 제출된 결과로 통합합니다. 새 작업을 시작하지 마세요.'
         elif active and stage == 'work' and role == 'builder':
             tasks = list(db.execute("SELECT * FROM tasks WHERE run_id=? AND assignee=? AND provider=? AND status!='done' ORDER BY id", (run, seat, provider)))
             for task in tasks:
@@ -638,7 +652,7 @@ class Engine:
                 raise ValueError('서버 검증 증거가 필요합니다.')
             tasks = list(db.execute('SELECT * FROM tasks WHERE run_id=?', (run,)))
             due = direct and decision_due()
-            if not tasks or (any(t['status'] != 'done' for t in tasks) and not due):
+            if not due and (not tasks or any(t['status'] != 'done' for t in tasks)):
                 raise RuntimeError('모든 작업이 완료되어야 합니다.')
             if direct and self._peer_pending(db, row):
                 raise RuntimeError('Builder 상호 검토와 개선 재제출이 먼저 끝나야 합니다.')
