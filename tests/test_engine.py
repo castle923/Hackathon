@@ -334,8 +334,14 @@ class EngineTest(unittest.TestCase):
         one = ['확인했습니다.']
         self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
         self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
-        return [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
-                          assignee=s, provider='claude')['task_id'] for s in seats]
+        tasks = [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
+                           assignee=s, provider='claude')['task_id'] for s in seats]
+        # While builders work main builds its reference once, then waits.
+        self.assertEqual(self.main_action()['action_key'].split(':')[6], 'reference')
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='reference', sentences=['기준 구현과 시험을 만들었습니다.'], refs=[])
+        with self.assertRaises(PermissionError):
+            self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='reference', sentences=one, refs=[])
+        return tasks
 
     def submit(self, seat, task, art):
         lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
@@ -534,6 +540,7 @@ class EngineTest(unittest.TestCase):
             self.call(4, 'planner', 'gemini', 'delegate', run_id=self.run, task_id=claimed, assignee=2, provider='codex')
         for task in (claimed, waiting):
             self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=task, assignee=2, provider='codex')
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='reference', sentences=['기준 구현을 만들었습니다.'], refs=[])
         self.assertFalse(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['runnable'])
         lease = self.call(2, 'builder', 'codex', 'claim', run_id=self.run, task_id=claimed)['lease']
         with self.assertRaises(RuntimeError):

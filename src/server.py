@@ -520,8 +520,16 @@ class Handler(BaseHTTPRequestHandler):
             result = self.server.engine.call(*args, data)
             if action == "read" and "runs" in result:
                 from git_delivery import delivery_status
+                with closing(sqlite3.connect(self.server.db_path)) as db:
+                    db.row_factory = sqlite3.Row
+                    has_publications = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='publications'").fetchone()
+                    published = {row["run_id"]: dict(row) for row in db.execute("SELECT * FROM publications")} if has_publications else {}
                 for run in result["runs"]:
                     run["git"] = delivery_status(self.server.db_path, run["id"])
+                    if run["git"] is None and run["id"] in published:
+                        p = published[run["id"]]
+                        run["git"] = {"target": "main " + (p["folder"] or ""), "state": p["state"], "merge_commit": p["merge_commit"],
+                                      "error": p["error"], "pr_url": p["pr_url"]}
                 with closing(sqlite3.connect(self.server.db_path)) as db:
                     db.row_factory = sqlite3.Row
                     query = "SELECT * FROM runner_presence"

@@ -33,7 +33,7 @@
 ## 2. 작업 흐름 규칙
 
 1. **주제 병합**: 팀원이 `room_start(topic)`을 보내면 직접 요청 실행(v3)이 생깁니다. Main이 명세를 쓰기 전에 들어온 다른 주제는 같은 실행에 합쳐집니다. 10석이 모두 보내거나 마지막 주제 후 90초가 지나면 Main이 명세를 씁니다. 해커톤이라 같은 주제가 여러 번 와도 하나로 합칩니다.
-2. **병렬 배정**: Main은 같은 명세를 연결된 모든 Builder에게 각자의 폴더(`builder-1/` 등)로 배정하고, 동시에 자기 하위 에이전트로 `workspace/`에서 기준 구현과 시험을 만듭니다.
+2. **병렬 배정**: Main은 같은 명세를 연결된 모든 Builder에게 각자의 폴더(`builder-1/` 등)로 배정합니다. Builder가 구현하는 동안 Main에게 `reference` 차례가 와서, 하위 에이전트로 `workspace/`에 기준 구현과 시험을 만들고 실행해 본 뒤 `room_post(kind='reference')`로 보고합니다(라운드마다 한 번). 그래서 Main이 Builder를 기다리며 놀지 않습니다.
 3. **Builder 작업**: Builder는 `room_claim`으로 작업을 받고, 큰 작업은 하위 에이전트로 병렬 처리한 뒤 결과를 취합해 `room_artifact_put → room_submit`으로 Main에게 넘깁니다.
 4. **상호 검토** (첫 라운드만): Builder가 두 명 이상이면, 모두 제출한 뒤 각 Builder가 다음 Builder의 결과물(1→2→…→N→1)을 `room_artifact_get`으로 받아 실행해 보고 `room_post(kind='peer_review', task_id)`로 의견을 남깁니다. 모든 검토가 모이면 작업이 한 번 다시 열리고, 각 Builder는 자기 작업에 달린 의견을 반영해 개선·재제출합니다. 이 단계가 끝나기 전에는 Main이 후보를 낼 수 없습니다. 단, 마지막 제출 후 20분 안에 검토가 끝나지 않거나 호스트 시각 16:00(`FLOWROOM_PEER_UNTIL`)이 지나면 남은 검토를 건너뛰고 바로 통합합니다. 재작업 라운드에는 상호 검토가 없습니다.
 5. **통합·판정 (결과물은 하나)**: Main은 Builder 결과물과 자기 기준 구현을 비교해 좋은 부분만 골라 **하나의 프로젝트**로 통합하고 `room_main_put(files)`로 올린 뒤 `room_candidate`로 후보를 엽니다. `builder-N/` 폴더는 비교 재료일 뿐 결과물에 들어가지 않습니다. 주제와 심사 기준에 맞으면 `decide(accepted)`, 허점이 있으면 `room_revise`로 고칠 점을 구체적으로 적어 다시 배정합니다(다음 라운드에도 상호 검토 후 다시 통합). 실행당 10라운드까지 반복합니다.
@@ -52,7 +52,7 @@
 바탕화면 **호스트 시작**을 더블클릭합니다. 아이콘은 아래 명령을 실행합니다.
 
 ```powershell
-& 'src\host-start.cmd' --share ngrok
+& 'src\host-start.cmd' --share ngrok --publish-remote https://github.com/castle923/Hackathon.git
 ```
 
 `host-start.cmd`(`host_start.py`)가 아래를 순서대로 시작하고, 꺼진 구성 요소는 10초 뒤 다시 띄웁니다. 창에서 `Ctrl+C`를 누르면 모두(ngrok·Caddy 포함) 정상 종료합니다. 출력은 `src\.room-state\logs\<이름>.log`에 남습니다. 이미 켜져 있으면 관리자 화면만 다시 엽니다.
@@ -66,6 +66,7 @@
 
 - **처음 한 번 ngrok 설정**: 호스트 폴더의 `managed-share.cmd`를 실행해 ngrok 무료 계정의 Authtoken을 저장합니다. 그 뒤로는 아이콘이 묻지 않고 ngrok 공유를 엽니다. 현재 주소는 `src\.room-state\logs\share.log`의 "고정 HTTPS 팀 주소" 줄과 관리자 화면에서 확인합니다.
 - **주소 고정**: ngrok 대시보드 **Domains**에서 무료 개발 도메인을 받아 두지 않으면 호스트를 다시 켤 때마다 주소가 바뀝니다(`xxxx-<공인IP>.ngrok-free.app` 형식). 도메인을 받았다면 그 주소를 `src\.room-state\managed-share.origin`에 한 줄로 적어 두면 항상 같은 주소로 열립니다.
+- **결과물 GitHub 자동 업로드**: `--publish-remote <저장소 주소>`를 주면 Main이 채택(accepted)한 실행마다 결과물을 그 저장소의 `test/run-N/`에 올리고 PR을 만들어 바로 병합합니다(`publish_results.py`). 내용은 `README.md`(명세·작업·상호 검토·판정·기록), `result/`(Main 통합본), `builders/`(Builder 제출본)입니다. 개발용 작업 사본은 건드리지 않고 `%USERPROFILE%\Flowroom\publish\repo` 전용 사본을 씁니다. 호스트 PC에 `gh`(GitHub CLI) 로그인이 필요하며, 진행 상태는 대시보드 결과 영역에 "GitHub main 병합됨"처럼 표시됩니다. 직접 내보내려면 `py -3 src\export_run.py <실행 번호> test\run-<번호>`.
 - **Main 연결**은 자동입니다. `main` 프로필이 없거나 무효이면 호스트 DB에서 일회용 Main 코드를 발급해 바로 페어링하고, 지시문 `CLAUDE.md`, 하위 에이전트 정의 `.claude\agents\`, 작업 폴더 `workspace\`를 준비합니다. Claude Code는 이 PC에서 한 번 로그인해 두어야 합니다. Main은 승인 질문 없이 실행됩니다(`bypassPermissions`).
 - **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.5로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
 - 집에 두고 가는 PC는 절전 해제, Windows 업데이트 자동 재시작 연기, 원격 확인 수단(Parsec 등)을 미리 준비합니다.

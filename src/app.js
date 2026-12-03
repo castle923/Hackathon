@@ -2065,7 +2065,7 @@ byId("answer-form").addEventListener("submit", async (event) => {
 
 function renderArtifact(run, decision) {
   const git = run?.git;
-  const stageLabels = {bound:"기준 연결됨", waiting_approval:"역할 승인 대기", prepared:"머지 커밋 준비", synced:"원격 동기화 확인", unverified:"원격 확인 필요", target_advanced:"대상 브랜치 변경됨", remote_rewritten:"원격 이력 변경됨", blocked:"반영 중단"};
+  const stageLabels = {publishing:"GitHub 업로드 중", merged:"GitHub main 병합됨", failed:"GitHub 업로드 실패 · 재시도 예정", bound:"기준 연결됨", waiting_approval:"역할 승인 대기", prepared:"머지 커밋 준비", synced:"원격 동기화 확인", unverified:"원격 확인 필요", target_advanced:"대상 브랜치 변경됨", remote_rewritten:"원격 이력 변경됨", blocked:"반영 중단"};
   byId("git-status").hidden = !run || (!git && run.workflow_version !== 2);
   status("git-status", git ? `Git · ${git.target} · ${stageLabels[git.state] ?? git.state}${git.merge_commit ? " · " + git.merge_commit.slice(0, 12) : ""}${git.error ? " · " + git.error : ""}` : "Git 저장소 연결 대기");
   renderChanged("artifact", [run?.id, run?.stage, run?.candidate, decision?.id], () => {

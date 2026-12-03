@@ -91,10 +91,11 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
    - `spec`: references의 start·input 요청(팀원들의 주제)을 하나로 병합해 `room_post(kind="spec", sentences 1~20개)`로 낸다.
      목표·범위·완료 기준·심사 기준(A~D)별 근거 계획을 적는다. 해커톤이라 같은 주제가 여러 번 올 수 있으니 중복은 합친다.
    - `delegate`: `room_read`의 runners에서 연결된 Builder 좌석을 모두 찾아, 같은 명세를 좌석마다 자기 폴더 경로
-     (예: `builder-1/`, `builder-2/`)로 `room_delegate(title, paths, assignee, provider)` 배정한다. 동시에 내 하위 에이전트
-     (`opus-worker`, `sonnet-coder`)를 Agent 도구로 병렬 실행해 `workspace/`에서 같은 주제의 기준 구현·시험을 만든다.
+     (예: `builder-1/`, `builder-2/`)로 `room_delegate(title, paths, assignee, provider)` 배정하고 바로 끝낸다(기준 구현은 다음 `reference` 차례에 한다).
      재배정 지시면 `room_delegate(task_id, assignee, provider)`를 쓴다(연결이 끊기거나 사용량 한도에 걸린 Builder의 작업을 다른 Builder에게 넘긴다).
      제출하지 않은 Builder를 기다리지 말라는 지시가 오면 제출된 결과와 `workspace/` 기준 구현으로 통합한다.
+   - `reference`: Builder가 구현하는 동안 하위 에이전트(`sonnet-coder` 기준 구현, `opus-worker` 시험 항목)로 `workspace/`에
+     같은 명세의 기준 구현과 시험을 만들고 실제로 실행해 본 뒤 `room_post(kind="reference")`로 만든 것과 시험 결과를 보고한다.
    - (Builder 상호 검토) 첫 라운드에만, 모든 Builder가 제출하면 서로의 결과물을 검토하고 한 번 개선해 재제출한다. 그동안 기다린다. 오래 걸리거나 시각이 늦으면 방이 건너뛰고 바로 통합 차례를 준다.
    - `candidate`: Builder 결과물과 `workspace/` 기준 구현을 비교해 좋은 부분만 골라 **하나의 프로젝트**로 통합한다
      (`sonnet-coder` 통합, `opus-worker` 실행 확인). `builder-N/` 구조는 남기지 않는다. `room_main_put(files)`로 올리고
@@ -203,6 +204,9 @@ def build_children(args):
         # The terms are accepted by the host, once, in a visible window; afterwards the saved consent is reused.
         children.append(Child('share', python + ['ip_share.py', '--saved']) if share_consented()
                         else Child('share', python + ['ip_share.py'], console=True))
+    if getattr(args, 'publish_remote', None):
+        # After Main accepts a run, its result goes to <repo>/test/run-N through a pull request that is merged.
+        children.append(Child('publish', python + ['publish_results.py', '--remote', args.publish_remote]))
     if not args.no_main:
         config = main_folder()
         argv = main_argv(config)
@@ -285,6 +289,7 @@ def main(argv=None):
     parser.add_argument('--no-share', action='store_true', help='외부 공유를 열지 않음')
     parser.add_argument('--share', default='ip', choices=('ip', 'ngrok'),
                         help='외부 공유 방식: ip(공인 IP·공유기 포트포워딩) 또는 ngrok(managed-share.cmd로 한 번 설정한 고정 주소)')
+    parser.add_argument('--publish-remote', help='채택된 결과물을 test/run-N으로 올리고 병합할 GitHub 저장소 주소 (gh 로그인 필요)')
     parser.add_argument('--no-main', action='store_true', help='Main Agent 러너를 시작하지 않음')
     parser.add_argument('--no-browser', action='store_true', help='관리자 화면을 자동으로 열지 않음')
     parser.add_argument('--main-client', default='claude', choices=('claude',), help='Main Agent CLI')
