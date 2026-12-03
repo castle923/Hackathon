@@ -418,6 +418,38 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(job['action_key'].split(':')[6], 'candidate')
         self.assertIn('peer_review 의견을 통합에 반영', job['instruction'])
 
+    def test_main_stops_waiting_for_a_stalled_builder_after_the_wait(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)  # builder 2 never submits
+        self.assertFalse(self.main_action()['runnable'])
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        later = time.time() + engine.BUILDER_WAIT_SECONDS + 1
+        with patch('engine.time.time', return_value=later):
+            job = self.main_action()
+            self.assertEqual(job['action_key'].split(':')[6], 'candidate')
+            self.assertIn(f'#{tasks[1]}', job['instruction'])
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+
+    def limit(self, seat, seen):
+        with closing(sqlite3.connect(Path(self.tmp.name) / 'state.db')) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS runner_presence(run_id INTEGER, seat INTEGER, role TEXT, provider TEXT, state TEXT, last_seen REAL, PRIMARY KEY(run_id,seat,role,provider))')
+            db.execute("INSERT OR REPLACE INTO runner_presence VALUES(?,?,'builder','claude','limited',?)", (self.run, seat, seen))
+
+    def test_work_of_a_builder_at_its_plan_limit_is_handed_to_another(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        self.limit(2, time.time() - engine.LIMIT_SEEN_SECONDS - 1)  # an old report does not count
+        self.assertFalse(self.main_action()['runnable'])
+        self.limit(2, time.time())
+        job = self.main_action()
+        self.assertEqual(job['action_key'].split(':')[6], 'delegate')
+        self.assertIn('사용량 한도', job['instruction'])
+        self.assertIn(f'#{tasks[1]}', job['instruction'])
+        self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, task_id=tasks[1], assignee=1, provider='claude')
+        self.assertFalse(self.main_action()['runnable'])  # handed over: nothing left to reassign
+        self.submit(1, tasks[1], 'b'*64)
+
     def test_decision_deadline_only_counts_once_reached(self):
         day = time.mktime((2026, 12, 6, 16, 44, 0, 0, 0, -1))
         with patch('engine.DECIDE_BY', '16:45'):

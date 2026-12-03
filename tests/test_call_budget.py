@@ -69,6 +69,26 @@ class UsageLimitTest(unittest.TestCase):
         self.assertEqual(item.argv[-1], 'big')
         sent.assert_not_called()
 
+    def test_limit_without_fallback_pauses_every_run_of_the_profile_and_tells_the_room(self):
+        item = self.make_runner("You've hit your limit.\n")
+        item.fallback_argv, item.profile = None, 'limited-builder'
+        states = []
+        item.presence = states.append
+        self.addCleanup(runner._LIMITED_UNTIL.pop, 'limited-builder', None)
+        with patch.object(runner, 'notify'):
+            self.assertTrue(item.usage_limited())
+        self.assertEqual(item.argv[-1], 'big')
+        self.assertEqual(states, ['limited'])
+        # Another run followed by the same profile also takes no turn while the limit lasts.
+        other = runner.Runner.__new__(runner.Runner)
+        other.profile, other.run_id, other.state = 'limited-builder', 4, {}
+        other.presence = states.append
+        other.next = lambda: {'run_id': 4, 'active': True, 'runnable': True, 'action_key': 'k', 'instruction': 'x'}
+        self.assertFalse(other.idle_next()['runnable'])
+        self.assertEqual(states[-1], 'limited')
+        with patch('runner.time.time', return_value=runner._LIMITED_UNTIL['limited-builder'] + 1):
+            self.assertTrue(other.idle_next()['runnable'])
+
     def test_notify_needs_an_https_url(self):
         self.assertFalse(runner.notify('x', url=''))
         self.assertFalse(runner.notify('x', url='http://insecure.example'))
