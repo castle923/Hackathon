@@ -2017,14 +2017,16 @@ function renderArtifact(run, decision) {
   const stageLabels = {bound:"기준 연결됨", waiting_approval:"역할 승인 대기", prepared:"머지 커밋 준비", synced:"원격 동기화 확인", unverified:"원격 확인 필요", target_advanced:"대상 브랜치 변경됨", remote_rewritten:"원격 이력 변경됨", blocked:"반영 중단"};
   byId("git-status").hidden = !run || (!git && run.workflow_version !== 2);
   status("git-status", git ? `Git · ${git.target} · ${stageLabels[git.state] ?? git.state}${git.merge_commit ? " · " + git.merge_commit.slice(0, 12) : ""}${git.error ? " · " + git.error : ""}` : "Git 저장소 연결 대기");
-  renderChanged("artifact", [run?.id, run?.stage, decision?.id], () => {
+  renderChanged("artifact", [run?.id, run?.stage, run?.candidate, decision?.id], () => {
     status("artifact-status", "");
-    const artifact = decision?.body.artifact;
-    if (run?.stage !== "accepted" || !hashes.test(artifact ?? "")) return empty("채택된 산출물 없음");
+    const accepted = run?.stage === "accepted";
+    // A direct run's latest candidate can be taken before (or without) acceptance, e.g. at the submission deadline.
+    const artifact = accepted ? decision?.body.artifact : run?.workflow_version === 3 ? run.candidate : null;
+    if (!hashes.test(artifact ?? "")) return empty("채택된 산출물 없음");
     const content = document.createDocumentFragment();
-    const download = element("a", "채택한 소스 받기 (.zip)", "download");
+    const download = element("a", accepted ? "채택한 소스 받기 (.zip)" : "마지막 후보 받기 (.zip, 미채택)", "download");
     download.href = `/api/releases/${run.id}/${artifact}.zip`;
-    download.download = `room-${run.id}-${artifact.slice(0, 12)}.zip`;
+    download.download = `room-${run.id}-${artifact.slice(0, 12)}${accepted ? "" : "-candidate"}.zip`;
     content.append(element("p", artifact, "hash"), download);
     return content;
   });

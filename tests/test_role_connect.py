@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import bridge
 import role_connect
+import room_paths
 
 
 ORIGIN = 'https://example.org'
@@ -134,7 +135,7 @@ class RoleConnectTest(unittest.TestCase):
                 return {'actor': actor}
             return {'runs': [{'id': 3, 'stage': 'proposal', 'topic': '앱'}]}
         args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=None, reconnect=False, trusted_lan=False, all_runs=False)
-        with patch.object(role_connect, 'ROOT', self.root), \
+        with patch.object(role_connect, 'ROOT', self.root), patch.object(room_paths, 'ROOT', self.root), \
              patch.object(Path, 'home', return_value=self.root), \
              patch.object(role_connect, 'find_cli', return_value=self.python), \
              patch.object(role_connect, 'prepare_python', return_value=self.python), \
@@ -154,14 +155,14 @@ class RoleConnectTest(unittest.TestCase):
 
     def test_address_saved_only_after_pairing_succeeds(self):
         args = argparse.Namespace(role='builder', client='claude', room=ORIGIN, run_id=3, reconnect=True, trusted_lan=False, all_runs=False)
-        with patch.object(role_connect, 'ROOT', self.root), \
+        with patch.object(role_connect, 'ROOT', self.root), patch.object(room_paths, 'ROOT', self.root), \
              patch.object(role_connect, 'find_cli', return_value=self.python), \
              patch.object(role_connect, 'pair', side_effect=bridge.RoomHTTPError(400, 'bad code')):
             with self.assertRaises(bridge.RoomHTTPError):
                 role_connect.start(args)
         self.assertFalse((self.root / 'team-address.txt').exists())
         (self.root / 'team-address.txt').write_text('https://old.example\n', encoding='utf-8')
-        with patch.object(role_connect, 'ROOT', self.root):
+        with patch.object(role_connect, 'ROOT', self.root), patch.object(room_paths, 'ROOT', self.root):
             role_connect.remember_address(ORIGIN)
         self.assertEqual((self.root / 'team-address.txt').read_text(encoding='utf-8').strip(), ORIGIN)
 

@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import antigravity_connect as launch
+import room_paths
 import bridge
 
 
@@ -22,19 +23,19 @@ class ConnectTest(unittest.TestCase):
 
     def test_room_specific_kit_needs_no_prompt(self):
         (self.root / 'team-address.txt').write_text(self.origin + '/\n', encoding='utf-8-sig')
-        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
+        with patch.object(room_paths, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
             self.assertEqual(launch.room_address(), self.origin)
 
     def test_saved_lan_address_from_role_launcher_falls_back_to_prompt(self):
         (self.root / 'team-address.txt').write_text('http://192.168.0.99:7410\n', encoding='utf-8')
-        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', return_value=self.origin) as prompt:
+        with patch.object(room_paths, 'ROOT', self.root), patch('builtins.input', return_value=self.origin) as prompt:
             self.assertEqual(launch.room_address(), self.origin)
             prompt.assert_called_once()
-        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
+        with patch.object(room_paths, 'ROOT', self.root), patch('builtins.input', side_effect=AssertionError):
             self.assertEqual(launch.room_address(trusted_lan=True), 'http://192.168.0.99:7410')
 
     def test_public_kit_prompts_for_team_address(self):
-        with patch.object(launch, 'ROOT', self.root), patch('builtins.input', return_value=self.origin + '/') as prompt:
+        with patch.object(room_paths, 'ROOT', self.root), patch('builtins.input', return_value=self.origin + '/') as prompt:
             self.assertEqual(launch.room_address(), self.origin)
             prompt.assert_called_once()
 

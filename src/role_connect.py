@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 import bridge
 from agy_runtime import prepare_python
 from antigravity_connect import ROOT, room_address
+from room_paths import team_address_file
 from runner import Runner, follow_all, print_status
 
 
@@ -32,7 +33,7 @@ CLIENT_NAMES = {'claude': 'Claude Code', 'codex': 'Codex'}
 INSTALL_PAGES = {'claude': 'https://code.claude.com/docs/en/quickstart', 'codex': 'https://developers.openai.com/codex/cli/'}
 CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
 RUNNER_TIMEOUT = 900  # a stuck turn is cut after 15 minutes and handed back instead of waiting on a prompt
-RUNNER_POLL = 6  # seconds between room checks; fewer requests through the shared tunnel
+RUNNER_POLL = 15  # seconds between room checks; four builders at 6 s would use most of ngrok's free monthly requests in one day
 BUILDER_MODEL = 'claude-opus-5-5'
 MAX_CALLS = 20  # MCP round trips per builder turn; past it the agent must submit or escalate to main
 CONSENT_FILE = '.flowroom-full-access'
@@ -104,7 +105,7 @@ def find_cli(client):
 
 def remember_address(origin):
     """Keep the verified room address so the launchers stop asking for it."""
-    path = ROOT / 'team-address.txt'
+    path = team_address_file()
     current = path.read_text(encoding='utf-8-sig').strip() if path.is_file() else None
     if current != origin:
         path.write_text(origin + '\n', encoding='utf-8')
