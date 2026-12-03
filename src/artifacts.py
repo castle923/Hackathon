@@ -62,6 +62,17 @@ def fixture_checks(root):
     }
 
 
+def matches_paths(files, paths):
+    """True when the files fill the task's paths: a file path must be present itself, and a folder path
+    (one that names no file of the submission, e.g. "builder-2") takes any files beneath it, at least one."""
+    names = set(files)
+    folders = [p.rstrip('/') for p in paths if p.endswith('/') or p not in names]
+    exact = {p for p in paths if p in names}
+    inside = lambda name: any(name.startswith(folder + '/') for folder in folders)
+    return (all(name in exact or inside(name) for name in names)
+            and all(any(name.startswith(folder + '/') for name in names) for folder in folders))
+
+
 class Artifacts:
     def __init__(self, db_path):
         self.path = str(db_path)
@@ -110,7 +121,7 @@ class Artifacts:
         modified = set()
         for task in tasks:
             part = Artifacts.snapshot(db, run, task["artifact"], task["id"])
-            if set(part) != set(json.loads(task["paths"])) or modified.intersection(part):
+            if not matches_paths(part, json.loads(task["paths"])) or modified.intersection(part):
                 raise RuntimeError("제출한 파일과 작업 소유 범위가 일치하지 않습니다.")
             modified.update(part)
             files.update(part)
@@ -162,8 +173,8 @@ class Artifacts:
                     raise PermissionError("현재 작업 임대가 필요합니다.")
                 files = data.get("files")
                 digest, _ = encode_files(files)
-                if set(files) != set(json.loads(task["paths"])):
-                    raise PermissionError("할당된 파일만 빠짐없이 제출해야 합니다.")
+                if not matches_paths(files, json.loads(task["paths"])):
+                    raise PermissionError("할당된 파일만 빠짐없이 제출해야 합니다. 폴더로 배정된 작업은 그 폴더 아래 경로(예: builder-2/index.html)로 올립니다.")
                 self.store(db,run,task["id"],files)
                 return {"artifact":digest,"paths":sorted(files)}
             if row["workflow_version"] == 3:
