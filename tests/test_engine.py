@@ -319,13 +319,72 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[tasks[0]])['stage'], 'work')
         lease = self.call(1, 'builder', 'claude', 'claim', run_id=self.run, task_id=tasks[0])['lease']
         self.call(1, 'builder', 'claude', 'submit', run_id=self.run, task_id=tasks[0], lease=lease, artifact='e'*64, sentences=one)
-        # A new round reviews again before main integrates the rework.
-        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
-        self.call(2, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[0], sentences=one)
-        build('f')
+        # Rework rounds skip peer review: main integrates the rework straight away.
+        self.assertNotIn(':peer_review:', (self.call(2, 'builder', 'claude', 'next', run_id=self.run)['next_action']['action_key'] or '') + ':')
+        with self.assertRaises(PermissionError):
+            self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=one)
         self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='d'*64, evidence='main-review')
         result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='d'*64, refs=[], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
+
+    def builders_only_run(self, seats=(1, 2)):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        return [self.call(0, 'main', 'gemini', 'delegate', run_id=self.run, title='같은 주제 구현', paths=[f'builder-{s}/app.py'],
+                          assignee=s, provider='claude')['task_id'] for s in seats]
+
+    def submit(self, seat, task, art):
+        lease = self.call(seat, 'builder', 'claude', 'claim', run_id=self.run, task_id=task)['lease']
+        self.call(seat, 'builder', 'claude', 'submit', run_id=self.run, task_id=task, lease=lease, artifact=art, sentences=['확인했습니다.'])
+
+    def main_action(self):
+        return self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']
+
+    def test_unfinished_peer_review_is_dropped_after_the_wait(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        self.submit(2, tasks[1], 'b'*64)
+        self.assertFalse(self.main_action()['runnable'])  # waiting for peer review
+        later = time.time() + engine.PEER_WAIT_SECONDS + 1
+        with patch('engine.time.time', return_value=later):
+            self.assertEqual(self.main_action()['action_key'].split(':')[6], 'candidate')
+            self.assertNotIn(':peer_review:', (self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']['action_key'] or '') + ':')
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+
+    def test_peer_review_is_skipped_after_its_cutoff_time(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        self.submit(2, tasks[1], 'b'*64)
+        with patch('engine.PEER_UNTIL', '00:00'):
+            self.assertEqual(self.main_action()['action_key'].split(':')[6], 'candidate')
+
+    def test_after_the_decision_deadline_main_closes_without_waiting_for_builders(self):
+        one = ['확인했습니다.']
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)  # builder 2 never submits
+        self.assertFalse(self.main_action()['runnable'])
+        with self.assertRaises(RuntimeError):
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+        with patch('engine.DECIDE_BY', '00:00'):
+            job = self.main_action()
+            self.assertEqual(job['action_key'].split(':')[6], 'candidate')
+            self.assertIn('판정 마감', job['instruction'])
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+            self.assertIn('판정 마감', self.main_action()['instruction'])
+            with self.assertRaises(RuntimeError):
+                self.call(0, 'main', 'gemini', 'revise', run_id=self.run, task_ids=[tasks[0]])
+            result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='c'*64, refs=[], verdict='accepted', sentences=one)
+        self.assertEqual(result['stage'], 'accepted')
+
+    def test_decision_deadline_only_counts_once_reached(self):
+        day = time.mktime((2026, 12, 6, 16, 44, 0, 0, 0, -1))
+        with patch('engine.DECIDE_BY', '16:45'):
+            self.assertFalse(engine.decision_due(day))
+            self.assertTrue(engine.decision_due(day + 60))
+            self.assertEqual(engine.decide_note(day), '')
+        with patch('engine.DECIDE_BY', ''):
+            self.assertFalse(engine.decision_due(day + 60))
 
     def test_freeze_note_appears_only_after_the_freeze_time(self):
         with patch('engine.FREEZE_AT', '17:00'):

@@ -176,7 +176,8 @@ class Artifacts:
                 # Direct runs: main uploads the one integrated project that becomes the result; builder folders stay inputs.
                 if row["workflow_version"] != 3 or row[0] != "work":
                     raise PermissionError("직접 요청 실행의 통합 단계에서만 Main 통합본을 올릴 수 있습니다.")
-                if any(t["status"] != "done" for t in db.execute("SELECT status FROM tasks WHERE run_id=?", (run,))):
+                from engine import decision_due  # engine imports this module; the deadline lives there
+                if not decision_due() and any(t["status"] != "done" for t in db.execute("SELECT status FROM tasks WHERE run_id=?", (run,))):
                     raise RuntimeError("모든 빌더 제출이 먼저 필요합니다.")
                 files = data.get("files")
                 digest, _ = encode_files(files)
@@ -231,7 +232,9 @@ class Artifacts:
 
     def release_files(self, run, digest):
         with closing(self.connect()) as db:
-            result = db.execute("SELECT workflow_version FROM runs WHERE id=? AND stage='accepted' AND candidate=?", (run,digest)).fetchone()
+            # The accepted candidate, or in a direct run its latest candidate whatever the verdict, so the team still
+            # has the last integrated project to submit when the deadline comes before an acceptance.
+            result = db.execute("SELECT workflow_version FROM runs WHERE id=? AND candidate=? AND (stage='accepted' OR workflow_version=3)", (run,digest)).fetchone()
             if not result:
                 raise ValueError("채택된 변경본을 찾을 수 없습니다.")
             files = self.snapshot(db,run,digest,0)
