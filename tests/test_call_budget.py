@@ -20,6 +20,21 @@ class CallBudgetTest(unittest.TestCase):
             spend(action)
         self.assertEqual(len(refused), 1)
 
+    def test_long_turn_can_still_upload_and_submit_after_the_cap(self):
+        refused = []
+        spend = bridge.call_budget(20, refused.append)
+        turn = ['next', 'read', 'claim'] + ['activity', 'read', 'wait'] * 8 + ['read']  # 20 counted calls
+        for action in turn:
+            spend(action)
+        self.assertEqual(refused, [])  # status pings do not use up the budget
+        spend('read')
+        spend('wait')
+        self.assertEqual(len(refused), 2)
+        spend('artifact_put')
+        spend('submit')
+        spend('ask')
+        self.assertEqual(len(refused), 2)
+
     def test_zero_means_unlimited(self):
         refused = []
         spend = bridge.call_budget(0, refused.append)

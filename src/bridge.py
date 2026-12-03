@@ -201,8 +201,11 @@ HELP = {
 }
 
 
-# Hand-off actions stay open after the per-turn budget so a capped agent can still report or escalate.
-ALWAYS_ALLOWED = ('submit', 'ask', 'activity', 'renew')
+# Hand-off actions stay open after the per-turn budget so a capped agent can still upload, submit or escalate;
+# upload must stay open too, or a capped agent could submit nothing and the turn would end without progress.
+ALWAYS_ALLOWED = ('artifact_put', 'submit', 'ask', 'activity', 'renew')
+# Status pings and lease renewals are housekeeping, not questions or work, so they do not use up the budget.
+UNCOUNTED = ('activity', 'renew')
 
 
 def call_budget(limit, refuse):
@@ -210,10 +213,12 @@ def call_budget(limit, refuse):
     used = [0]
 
     def spend(action):
+        if action in UNCOUNTED:
+            return
         used[0] += 1
         if limit and used[0] > limit and action not in ALWAYS_ALLOWED:
-            refuse(f'이번 차례의 MCP 호출 한도 {limit}회를 넘었습니다. 지금까지의 결과를 room_submit으로 제출하거나 '
-                   'room_ask로 Main에게 막힌 내용을 넘기세요.')
+            refuse(f'이번 차례의 MCP 호출 한도 {limit}회를 넘었습니다. 지금까지의 결과를 room_artifact_put → room_submit으로 '
+                   '제출하거나 room_ask로 Main에게 막힌 내용을 넘기세요.')
     return spend
 
 
