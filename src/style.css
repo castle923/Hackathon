@@ -1305,7 +1305,9 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 /* Document infographic frame around the existing map. */
 .doc-hero, .doc-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
 .doc-hero { padding: 14px 18px 10px; display: grid; gap: 12px; }
-.doc-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .74rem; color: var(--muted); letter-spacing: .03em; }
+.doc-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, "Malgun Gothic", "Apple SD Gothic Neo", monospace; font-size: .74rem; color: var(--muted); letter-spacing: .02em; }
+/* Korean captions keep the body font so Hangul is not drawn in a monospace fallback. */
+.doc-loop figcaption, .doc-model-state, #doc-id { font-family: inherit; letter-spacing: 0; }
 .doc-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .82rem; padding-bottom: 7px;
   border-bottom: 2px solid; border-image: linear-gradient(90deg, #4f7ee8, #e0533e, #f0b23a, #2f9e6b) 1; }
 .doc-title { text-align: center; display: grid; gap: 3px; }
@@ -1327,8 +1329,9 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 .doc-loop .ring { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 7; animation: doc-spin 30s linear infinite; transform-origin: 340px 150px; }
 .doc-loop .hub-ring { fill: none; stroke-width: 2; stroke-dasharray: 4 6; animation: doc-spin 12s linear infinite; transform-origin: 340px 150px; }
 .doc-loop .stage rect { fill: var(--paper); stroke: var(--line); }
-.doc-loop .stage text { fill: var(--ink); font-size: 12px; }
-.doc-loop .stage .sub { fill: var(--muted); font-size: 10px; }
+.doc-loop svg text { font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+.doc-loop .stage text { fill: var(--ink); font-size: 14px; font-weight: 700; }
+.doc-loop .stage .sub { fill: var(--muted); font-size: 12px; font-weight: 400; }
 .doc-loop .stage { opacity: .55; transition: opacity .4s ease; }
 .doc-loop .stage[data-on=true] { opacity: 1; }
 .doc-loop .stage[data-on=true] rect { stroke: var(--stage); stroke-width: 2; }
@@ -1344,3 +1347,7 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 #doc-tools li { display: flex; justify-content: space-between; gap: 6px; padding: 2px 6px; border-radius: 6px; color: var(--muted); }
 #doc-tools li[data-on=true] { background: var(--lavender); color: var(--primary-deep); }
 @media (max-width: 760px) { .doc-models, .doc-panels { grid-template-columns: 1fr; } }
+
+/* Many seats: keep each seat label on one line instead of breaking words. */
+.map-canvas[data-seat-count] .seat-node .node-copy :is(strong, small, .node-member) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) .seat-node .node-copy { font-size: .86em; }
