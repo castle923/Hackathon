@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from room_paths import room_db
 from server import ROOT, open_admin, registered_host_pid
 
 
@@ -59,7 +60,7 @@ def open_room(db_path, port):
 
 if __name__ == "__main__":
     try:
-        open_room(ROOT / ".room-state" / "room.sqlite3", 8787)
+        open_room(room_db(), 8787)
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, str(error), "해커톤 협업방", 0x10)

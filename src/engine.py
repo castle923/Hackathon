@@ -13,18 +13,38 @@ DIRECT_ROUNDS = 10  # main may re-order rework this many times in a direct run b
 MAX_SEATS = 10  # member seats 1..10; seat 0 is the central main agent
 MERGE_SECONDS = 90  # planners' requests that arrive while a direct run waits for its spec join that run.
 FREEZE_AT = os.environ.get('FLOWROOM_FREEZE_AT', '17:00')  # local HH:MM after which main converges; '' turns it off.
+DECIDE_BY = os.environ.get('FLOWROOM_DECIDE_BY', '16:45')  # local HH:MM after which main must close with what it has; '' turns it off.
+PEER_UNTIL = os.environ.get('FLOWROOM_PEER_UNTIL', '16:00')  # local HH:MM after which builders skip peer review; '' keeps it all day.
+PEER_WAIT_SECONDS = 20 * 60  # peer review is dropped if it is not finished this long after the last builder submitted.
+
+
+def _past(clock, now=None):
+    """True once the local time reaches clock (HH:MM); an empty or malformed clock is never reached."""
+    if not clock:
+        return False
+    try:
+        hour, minute = (int(part) for part in clock.split(':'))
+    except ValueError:
+        return False
+    local = time.localtime(now if now is not None else time.time())
+    return (local.tm_hour, local.tm_min) >= (hour, minute)
+
+
+def decision_due(now=None):
+    """Past the decision deadline: main closes the run with its best result so the team has something to submit."""
+    return _past(DECIDE_BY, now)
+
+
+def decide_note(now=None):
+    if not decision_due(now):
+        return ''
+    return (f' 판정 마감({DECIDE_BY})이 지났습니다. 새 작업을 배정하거나 revise하지 말고 지금까지의 결과(제출된 Builder 결과물과 workspace/)로 '
+            '바로 통합 후보를 내고 decide하세요. 의도대로 작동하면 accepted, 아니면 blocked로 끝내도 대시보드에서 마지막 후보를 받을 수 있습니다.')
 
 
 def freeze_note(now=None):
     """Extra instruction for main once the submission freeze time has passed (hackathon deadline 17:30)."""
-    if not FREEZE_AT:
-        return ''
-    try:
-        hour, minute = (int(part) for part in FREEZE_AT.split(':'))
-    except ValueError:
-        return ''
-    local = time.localtime(now if now is not None else time.time())
-    if (local.tm_hour, local.tm_min) < (hour, minute):
+    if not _past(FREEZE_AT, now):
         return ''
     return (f' 제출 동결 시각({FREEZE_AT})이 지났습니다. 새 기능을 배정하지 말고 통합·버그 수정·README 근거 정리만 하세요.'
             ' 의도대로 작동하는 후보가 있으면 이번 라운드에 decide(accepted)하세요.')
@@ -217,21 +237,24 @@ class Engine:
         elif active and direct and stage == 'work' and coordinator:
             tasks = list(db.execute('SELECT id,status,provider,parent_id FROM tasks WHERE run_id=?', (run,)))
             orphaned = self._orphaned_tasks(db, run)
-            if orphaned:
+            due = decision_due(now)
+            if orphaned and not due:
                 action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, orphaned))
                 instruction = (f'연결이 끊긴 좌석의 작업 {", ".join("#" + str(i) for i in orphaned)}을 '
                                'room_delegate(run_id, request_id, task_id, assignee, provider)로 연결된 다른 Builder에게 다시 배정하세요.')
             elif not tasks:
                 action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
                                                                   '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
-            elif all(t['status'] == 'done' for t in tasks) and self._peer_pending(db, row):
+            elif all(t['status'] == 'done' for t in tasks) and self._peer_pending(db, row, now):
                 instruction = 'Builder들이 서로의 결과물을 검토하고 있습니다. 검토와 개선 재제출이 끝나면 통합 차례가 옵니다.'
-            elif all(t['status'] == 'done' for t in tasks):
+            elif all(t['status'] == 'done' for t in tasks) or due:
                 action, instruction = 'candidate', ('Builder 결과물(room_artifact_get)과 workspace/ 기준 구현을 비교해 좋은 부분만 골라 '
                                                     '하나의 프로젝트로 통합하세요(통합은 sonnet-coder, 실행 확인은 opus-worker). '
                                                     'builder-N/ 폴더 구조는 남기지 말고 최종 프로젝트 하나만 room_main_put(files)으로 올린 뒤 '
-                                                    '받은 artifact로 room_candidate를 제출하세요.' + freeze_note(now))
-                discriminator = hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
+                                                    '받은 artifact로 room_candidate를 제출하세요.' + freeze_note(now) + decide_note(now))
+                if due and not all(t['status'] == 'done' for t in tasks):
+                    instruction += ' 아직 제출하지 않은 Builder는 기다리지 마세요.'
+                discriminator = ('due-' if due else '') + hashlib.sha256(json.dumps([dict(t) for t in tasks], sort_keys=True).encode()).hexdigest()[:16]
         elif active and direct and stage == 'review':
             current = [dict(e) for e in db.execute("SELECT id,seat,provider,kind,body FROM events WHERE run_id=? AND kind IN ('review','test_report')", (run,)) if json.loads(e['body']).get('round') == row['round']]
             reviews = [e for e in current if e['kind'] == 'review']
@@ -251,7 +274,7 @@ class Engine:
             elif coordinator:
                 action, instruction = 'decide', ('Builder들의 제출물과 내 하위 에이전트 결과를 room_artifact_get으로 받아 직접 실행·시험하고 '
                                                  '요청 목표와 심사 기준(A~D)에 대조하세요. 일치하면 decide(accepted, refs=현재 라운드 보고 전부), '
-                                                 '허점이 있으면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.' + freeze_note(now))
+                                                 '허점이 있으면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.' + freeze_note(now) + decide_note(now))
                 discriminator = str(max((e['id'] for e in current), default=0))
         elif active and direct and stage == 'work' and role == 'builder' and (peer := self._peer_job(db, row, seat, provider)):
             action, discriminator = 'peer_review', str(peer['target'])
@@ -516,7 +539,7 @@ class Engine:
                     self._event(db, run, 0, 'main', 'claude', 'peer_done', {'round': row['round']})
             return {'event_id': eid}
         if action == 'delegate' and data.get('task_id') is not None:
-            # Reassign a waiting top-level task, e.g. after its seat was revoked from the dashboard.
+            # Reassign a waiting task (including a sub-task), e.g. after its seat was revoked from the dashboard.
             if not direct or not coordinator:
                 raise PermissionError('직접 요청 실행의 main만 작업 담당자를 바꿀 수 있습니다.')
             if row['stage'] != 'work':
@@ -527,8 +550,8 @@ class Engine:
             if type(tid) is not int or tid < 1 or type(assignee) is not int or assignee not in range(1, MAX_SEATS + 1) or target not in ('codex', 'claude'):
                 raise ValueError('task_id, 담당자 또는 제공자가 잘못되었습니다.')
             task = db.execute('SELECT * FROM tasks WHERE id=? AND run_id=?', (tid, run)).fetchone()
-            if not task or task['parent_id'] is not None or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
-                raise RuntimeError('대기 중인 상위 작업만 다시 배정할 수 있습니다.')
+            if not task or task['status'] == 'done' or (task['status'] == 'claimed' and task['expires'] > time.time()):
+                raise RuntimeError('대기 중인 작업만 다시 배정할 수 있습니다.')
             db.execute("UPDATE tasks SET assignee=?,provider=?,status='pending',lease=NULL,expires=NULL WHERE id=?", (assignee, target, tid))
             eid = self._event(db, run, seat, role, provider, action, {'task_id': tid, 'title': task['title'], 'paths': json.loads(task['paths']),
                                                                        'assignee': assignee, 'provider': target, 'reassigned': True})
@@ -614,13 +637,14 @@ class Engine:
             if not isinstance(data.get('evidence'), str) or not data['evidence'].strip():
                 raise ValueError('서버 검증 증거가 필요합니다.')
             tasks = list(db.execute('SELECT * FROM tasks WHERE run_id=?', (run,)))
-            if not tasks or any(t['status'] != 'done' for t in tasks):
+            due = direct and decision_due()
+            if not tasks or (any(t['status'] != 'done' for t in tasks) and not due):
                 raise RuntimeError('모든 작업이 완료되어야 합니다.')
             if direct and self._peer_pending(db, row):
                 raise RuntimeError('Builder 상호 검토와 개선 재제출이 먼저 끝나야 합니다.')
             if not direct and ({t['provider'] for t in tasks} != {'codex', 'claude'} or not any(t['parent_id'] is not None for t in tasks)):
                 raise RuntimeError('두 제공자와 하위 작업을 포함한 모든 작업이 완료되어야 합니다.')
-            if row['round'] >= (DIRECT_ROUNDS if direct else 2) or artifact == row['candidate']:
+            if not due and (row['round'] >= (DIRECT_ROUNDS if direct else 2) or artifact == row['candidate']):
                 raise RuntimeError('후보 라운드 한도 또는 중복 후보입니다.')
             db.execute("UPDATE runs SET stage='review',candidate=?,round=round+1 WHERE id=?", (artifact, run))
             eid = self._event(db, run, seat, role, provider, action, {**data, 'round': row['round'] + 1})
@@ -628,6 +652,8 @@ class Engine:
         if action == 'revise':
             if not coordinator or row['stage'] != 'review' or row['round'] >= (DIRECT_ROUNDS if direct else 2):
                 raise PermissionError('첫 검토 후 중재자만 수정을 요청합니다.')
+            if direct and decision_due():
+                raise RuntimeError(f'판정 마감({DECIDE_BY})이 지나 수정을 요청할 수 없습니다. 현재 후보로 decide하세요.')
             current = [e for e in events if e['kind'] in (('review', 'test_report') if direct else ('review', 'reply')) and e['body'].get('round') == row['round']]
             if direct:
                 pass  # builders-only runs: main may order rework from its own checks
@@ -759,25 +785,31 @@ class Engine:
         reviewed = {body.get('task_id') for kind, body in events if kind == 'peer_review' and body.get('round') == round_}
         return done, reviewed
 
+    def _peer_pending(self, db, row, now=None):
+        """Peer review still holds main back. It runs only in the first build round, before PEER_UNTIL and the
+        decision deadline, and is dropped PEER_WAIT_SECONDS after the last submission so a slow seat cannot stall the run."""
+        if row['workflow_version'] != 3 or row['stage'] != 'work' or row['round'] != 0:
+            return False
+        now = time.time() if now is None else now
+        if _past(PEER_UNTIL, now) or decision_due(now):
+            return False
+        done, _ = self._peer_state(db, row['id'], row['round'])
+        if done or not self._peer_plan(db, row['id']):
+            return False
+        last = db.execute("SELECT MAX(created_at) FROM events WHERE run_id=? AND kind='submit'", (row['id'],)).fetchone()[0]
+        return last is None or now - last < PEER_WAIT_SECONDS
+
     def _peer_job(self, db, row, seat, provider):
         """The peer review this builder still owes in the current round, if any."""
-        if row['workflow_version'] != 3 or row['stage'] != 'work':
+        if not self._peer_pending(db, row):
             return None
-        done, reviewed = self._peer_state(db, row['id'], row['round'])
-        if done:
-            return None
+        _, reviewed = self._peer_state(db, row['id'], row['round'])
         return next((p for p in self._peer_plan(db, row['id']) if p['seat'] == seat and p['provider'] == provider
                      and p['target'] not in reviewed), None)
 
-    def _peer_pending(self, db, row):
-        if row['workflow_version'] != 3:
-            return False
-        done, _ = self._peer_state(db, row['id'], row['round'])
-        return not done and bool(self._peer_plan(db, row['id']))
-
     @staticmethod
     def _orphaned_tasks(db, run):
-        """Pending top-level tasks of a revoked seat that have not been reassigned since."""
+        """Waiting tasks (top-level or sub-tasks) of a revoked seat that have not been reassigned since."""
         orphaned = set()
         for event in db.execute("SELECT kind,body FROM events WHERE run_id=? AND kind IN ('revoke','delegate') ORDER BY id", (run,)):
             body = json.loads(event['body'])
@@ -788,7 +820,7 @@ class Engine:
         if not orphaned:
             return []
         return [t['id'] for t in db.execute("SELECT id,parent_id,status FROM tasks WHERE run_id=? ORDER BY id", (run,))
-                if t['id'] in orphaned and t['parent_id'] is None and t['status'] == 'pending']
+                if t['id'] in orphaned and t['status'] == 'pending']
 
     def stop(self, run_id):
         if type(run_id) is not int or run_id < 1:

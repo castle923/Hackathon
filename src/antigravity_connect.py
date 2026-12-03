@@ -9,6 +9,7 @@ import sys
 import bridge
 from agy_pairing import browser_pair
 from agy_runtime import configure_app, configure_workspace, launch_agy, prepare_agy, prepare_python
+from room_paths import room_db, team_address_file
 from runner import profile_lock
 
 
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parent
 
 def room_address(value=None, trusted_lan=False):
     if value is None:
-        address_file = ROOT / 'team-address.txt'
+        address_file = team_address_file()
         if address_file.is_file():
             saved = address_file.read_text(encoding='utf-8-sig').strip()
             try:
@@ -25,7 +26,7 @@ def room_address(value=None, trusted_lan=False):
             except ValueError:
                 # e.g. a LAN http:// address saved by the role launcher: this launcher cannot use it, so ask instead.
                 print(f'저장된 주소 {saved} 는 이 실행기에서 쓸 수 없어 다시 묻습니다.', flush=True)
-        if value is None and (ROOT / '.room-state' / 'room.sqlite3').is_file() and (ROOT / 'ip_share.py').is_file():
+        if value is None and room_db().is_file() and (ROOT / 'ip_share.py').is_file():
             from ip_share import get_saved_origin
             value, _ = get_saved_origin()
         if value is None:
