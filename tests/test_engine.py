@@ -231,7 +231,15 @@ class EngineTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.call(4, 'main', 'gemini', 'decide', run_id=self.run, artifact='e'*64, refs=reviews, verdict='accepted', sentences=self.sentences)
 
+    def test_spec_starts_immediately_by_default(self):
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청')['run_id']
+        self.assertEqual(engine.MERGE_SECONDS, 0)
+        self.assertEqual(self.call(0, 'main', 'gemini', 'next', run_id=self.run)['next_action']['action_key'].split(':')[6], 'spec')
+
     def test_spec_starts_after_merge_window_with_fewer_than_four_requests(self):
+        window = patch('engine.MERGE_SECONDS', 90)  # the merge window is optional (FLOWROOM_MERGE_SECONDS)
+        window.start()
+        self.addCleanup(window.stop)
         base = time.time()
         with patch('engine.time.time', return_value=base):
             self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청 1')['run_id']
@@ -495,6 +503,9 @@ class EngineTest(unittest.TestCase):
             self.call(0, 'builder', 'claude', 'read')
 
     def test_planner_requests_merge_into_one_spec_then_each_command_is_its_own_run(self):
+        window = patch('engine.MERGE_SECONDS', 90)  # the merge window is optional (FLOWROOM_MERGE_SECONDS)
+        window.start()
+        self.addCleanup(window.stop)
         one = ['확인했습니다.']
         seats = patch('engine.MAX_SEATS', 4)  # a four-member room: the spec starts as soon as all four asked
         seats.start()
