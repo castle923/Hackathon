@@ -8,7 +8,7 @@ import sys
 
 import bridge
 from agy_pairing import browser_pair
-from agy_runtime import configure_app, configure_workspace, launch_agy, prepare_agy, prepare_python
+from agy_runtime import configure_app, configure_workspace, launch_agy, prepare_agy, prepare_python, write_guide
 from room_paths import room_db, team_address_file
 from runner import profile_lock
 
@@ -99,6 +99,7 @@ def start(origin, workspace=None, reconnect=False, assume_yes=False, with_code=F
         executable = prepare_agy(assume_yes)
         python = prepare_python()
         configure_workspace(folder, python, profile)
+        write_guide(folder)
         try:
             app_config = configure_app(python, profile)
             print(f'Antigravity 앱에도 team_room을 등록했습니다. {app_config}', flush=True)

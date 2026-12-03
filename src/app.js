@@ -348,6 +348,9 @@ function renderDoc(run, events, tasks, activities, live) {
   for (const orbit of document.querySelectorAll(".moon-orbit")) {
     const work = moonWork?.[orbit.dataset.moon];
     orbit.dataset.busy = String(Boolean(work));
+    const body = orbit.querySelector(".moon");
+    body.dataset.motion = work || !live ? "working" : "waiting";
+    body.dataset.linked = String(Boolean(work));
     const label = orbit.querySelector("[data-moon-status]");
     const text = work ?? (live ? (mainBusy ? "Main 작업 중 · 대기" : "대기") : {opus: "예시 · 시험", sonnet: "예시 · 구현"}[orbit.dataset.moon]);
     if (label.textContent !== text) label.textContent = text;
@@ -2121,6 +2124,8 @@ setInterval(() => {
     4: {phase: 8.33, yaw: 0.54},
     // Seats 5-10 get their own phase and alternating yaw so the extra stars do not move in lockstep.
     ...Object.fromEntries([5, 6, 7, 8, 9, 10].map((seat) => [seat, {phase: 9.4 + seat * 1.37, yaw: seat % 2 ? -0.58 : 0.56}])),
+    opus: {phase: 5.6, yaw: -0.3},
+    sonnet: {phase: 11.9, yaw: 0.35},
   };
   const FRAME_MS = 46, GRID = 64, MASK = GRID - 1;
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -2239,9 +2244,9 @@ setInterval(() => {
 
   function initialize() {
     const entries = [];
-    for (const canvas of document.querySelectorAll("button[data-map-node] > canvas.agent-model")) {
+    for (const canvas of document.querySelectorAll("button[data-map-node] > canvas.agent-model, .moon > canvas.agent-model")) {
       const button = canvas.parentElement;
-      const id = button.dataset.mapNode, model = MODEL[id];
+      const id = button.dataset.mapNode ?? button.dataset.moon, model = MODEL[id];
       if (!model) continue;
       try {
         const context = canvas.getContext("2d");
@@ -2249,7 +2254,7 @@ setInterval(() => {
         const layerContext = layer.getContext("2d");
         if (context && layerContext) entries.push({
           canvas, button, context, layer, layerContext, id, model,
-          time: 0, inView: typeof IntersectionObserver === "undefined", sampleSide: id === "main" ? 86 : 74,
+          time: 0, inView: typeof IntersectionObserver === "undefined", sampleSide: id === "main" ? 86 : button.dataset.moon ? 54 : 74,
           last: -Infinity, revision: -1,
         });
       } catch {
@@ -2278,7 +2283,8 @@ setInterval(() => {
       const selected = button.getAttribute("aria-pressed") === "true";
       const focus = view.target === id && view.scale > 1.04;
       const main = id === "main";
-      const sampleSide = clamp(entry.sampleSide + (focus ? 10 : selected ? 4 : 0), 54, 96);
+      const sphere = main || id === "opus" || id === "sonnet";  // Main's moons are small spheres of the same smoke, without the ring
+      const sampleSide = clamp(entry.sampleSide + (focus ? 10 : selected ? 4 : 0), sphere && !main ? 40 : 54, 96);
       const columns = main ? Math.ceil(sampleSide * 1.24) : sampleSide;
       if (layer.width !== columns || layer.height !== sampleSide || !entry.pixels) {
         layer.width = columns;
@@ -2301,22 +2307,22 @@ setInterval(() => {
       const linked = button.dataset.linked === "true";
       const worldSide = 1.49;
       const pixelSize = 2 * worldSide / sampleSide;
-      const radius = main ? 1.19 : 1.30;
-      const maxDepth = main ? radius : 0.98;
+      const radius = sphere ? 1.19 : 1.30;
+      const maxDepth = sphere ? radius : 0.98;
       const rounding = 0.178, exponent = 0.34;
       const curveBase = rounding ** exponent;
       const curveSpan = Math.hypot(radius, rounding) ** exponent - curveBase;
       const axis = Float32Array.from({length: sampleSide}, (_, i) => (i + 0.5 - sampleSide / 2) * pixelSize);
-      const curve = main ? null : axis.map((p) => (Math.hypot(p, rounding) ** exponent - curveBase) / curveSpan);
-      const slope = main ? null : axis.map((p) => exponent * p * Math.hypot(p, rounding) ** (exponent - 2) / curveSpan);
+      const curve = sphere ? null : axis.map((p) => (Math.hypot(p, rounding) ** exponent - curveBase) / curveSpan);
+      const slope = sphere ? null : axis.map((p) => exponent * p * Math.hypot(p, rounding) ** (exponent - 2) / curveSpan);
 
       for (let row = 0, offset = 0; row < sampleSide; row++) {
         const py = -axis[row];
         for (let col = 0; col < columns; col++, offset += 4) {
-          const px = main ? (col + 0.5 - columns / 2) * pixelSize : axis[col];
+          const px = sphere ? (col + 0.5 - columns / 2) * pixelSize : axis[col];
           // Volume cross-sections contract with depth. The front-on outline stays stable as the flow turns inside.
-          const profile = main ? Math.sqrt(px * px + py * py) / radius : curve[col] + curve[row];
-          const gradient = main ? 1 / radius : Math.sqrt(slope[col] * slope[col] + slope[row] * slope[row]);
+          const profile = sphere ? Math.sqrt(px * px + py * py) / radius : curve[col] + curve[row];
+          const gradient = sphere ? 1 / radius : Math.sqrt(slope[col] * slope[col] + slope[row] * slope[row]);
           const edgePixels = (1 - profile) / (gradient * pixelSize);
           const feather = smooth(clamp((edgePixels + 0.68) / 1.33, 0, 1));
           if (!feather) {
@@ -2327,7 +2333,7 @@ setInterval(() => {
           const halfDepth = maxDepth * Math.sqrt(1 - inside * inside);
           const raySteps = Math.max(5, Math.ceil(steps * halfDepth / maxDepth));
           const depthStep = 2 * halfDepth / raySteps;
-          const rimDensity = main ? 0.22 : 0.36 + Math.min(0.73, 0.13 / halfDepth);
+          const rimDensity = sphere ? 0.22 : 0.36 + Math.min(0.73, 0.13 / halfDepth);
           const xOrigin = px * cy - py * sp * sy;
           const yOrigin = py * cp;
           const zOrigin = -py * sp * cy - px * sy;
@@ -2362,7 +2368,7 @@ setInterval(() => {
             const beam = (cloud - farther) * 1.53 + 0.24 * strand + 0.11 * whorl;
             const thickness = smoke * depthStep * 1.38;
             const coverage = (1 - opacity) * thickness / (1 + thickness * 0.70);
-            if (main) {
+            if (sphere) {
               const luma = clamp(0.40 + x * 0.20 + y * 0.23 + z * 0.12 + beam - opacity * 0.15, 0.06, 1);
               const tint = smooth(clamp(0.5 + x * 0.39 + y * 0.43 - z * 0.16 + 0.23 * cloud + 0.13 * whorl + 0.14 * sin(4.5 * wz + 2.1 * tx + time), 0, 1));
               const index = (luma * 63 | 0) * 3;
@@ -2381,7 +2387,7 @@ setInterval(() => {
             data[offset] = data[offset + 1] = data[offset + 2] = data[offset + 3] = 0;
           } else {
             const lift = light ? 0.98 : 1.08;
-            if (main) {
+            if (sphere) {
               const rim = 0.18 * smooth(clamp((profile - 0.80) * 5.2, 0, 1)) * clamp(0.53 + (py - px) * 0.45, 0, 1);
               data[offset] = lerp(red / opacity, 125, rim) * lift;
               data[offset + 1] = lerp(green / opacity, 176, rim) * lift;
@@ -2429,7 +2435,7 @@ setInterval(() => {
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, pixelWidth, pixelHeight);
       context.imageSmoothingQuality = "high";
-      const drawHeight = Math.min(pixelWidth * sampleSide / columns, pixelHeight * (main ? 1.05 : 1.02));
+      const drawHeight = Math.min(pixelWidth * sampleSide / columns, pixelHeight * (sphere ? 1.05 : 1.02));
       const drawWidth = drawHeight * columns / sampleSide;
       context.drawImage(layer, (pixelWidth - drawWidth) / 2, (pixelHeight - drawHeight) / 2, drawWidth, drawHeight);
       canvas.dataset.rendered = "3d";
