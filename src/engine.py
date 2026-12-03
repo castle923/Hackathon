@@ -395,8 +395,12 @@ class Engine:
         pending = db.execute('SELECT id,question FROM questions WHERE run_id=? AND seat=? AND role=? AND provider=? AND stage=? AND round=? AND answer IS NULL ORDER BY id DESC LIMIT 1', (run, seat, role, provider, stage, row['round'])).fetchone()
         answered = db.execute('SELECT id,question,answer_event,answer,stage,round,action_key FROM questions WHERE run_id=? AND seat=? AND role=? AND provider=? AND answer IS NOT NULL ORDER BY id DESC LIMIT 1', (run, seat, role, provider)).fetchone()
         if active and pending:
-            action = None
-            instruction = f"질문 #{pending['id']}에 대한 호스트 답변을 기다리세요."
+            # A question never pauses the room: the host answers between sessions, so the agent keeps working.
+            # The new discriminator starts one fresh turn after the agent asked, instead of counting it as no progress.
+            if action is not None:
+                discriminator += f':asked-{pending["id"]}'
+                instruction += (f" 질문 #{pending['id']}은 호스트 대기열에 남았습니다. 답변을 기다리지 말고 스스로 판단해"
+                                " (다른 방법·범위 축소·목업) 이 차례를 끝까지 진행하세요. 답변이 오면 다음 차례에 반영합니다.")
         elif active and answered and answered['stage'] == stage and answered['round'] == row['round']:
             if action is None and answered['action_key'] is None:
                 action = 'resume_answer'
@@ -492,7 +496,7 @@ class Engine:
                 if not allowed:
                     raise PermissionError('현재 실행 단계의 담당 역할만 질문할 수 있습니다.')
                 if db.execute('SELECT 1 FROM questions WHERE run_id=? AND seat=? AND role=? AND provider=? AND stage=? AND round=? AND answer IS NULL', (run, seat, role, provider, row['stage'], row['round'])).fetchone():
-                    raise RuntimeError('이 역할의 답변 대기 질문이 있습니다.')
+                    raise RuntimeError('이 역할의 답변 대기 질문이 이미 있습니다. 답변을 기다리지 말고 스스로 판단해 계속 진행하세요.')
                 qid = db.execute('INSERT INTO questions(run_id,seat,role,provider,stage,round,question,action_key) VALUES(?,?,?,?,?,?,?,?)', (run, seat, role, provider, row['stage'], row['round'], text.strip(), job['action_key'])).lastrowid
                 eid = self._event(db, run, seat, role, provider, action, {'question_id':qid})
                 return {'question_id':qid, 'event_id':eid, 'status':'pending'}
@@ -507,8 +511,6 @@ class Engine:
             eid = self._event(db, run, seat, role, provider, action, {'question_id':qid})
             db.execute('UPDATE questions SET answer=?,answer_event=? WHERE id=?', (text.strip(), eid, qid))
             return {'question_id':qid, 'event_id':eid, 'status':'answered'}
-        if action not in ('activity', 'cancel', 'stop') and db.execute('SELECT 1 FROM questions WHERE run_id=? AND seat=? AND role=? AND provider=? AND stage=? AND round=? AND answer IS NULL', (run, seat, role, provider, row['stage'], row['round'])).fetchone():
-            raise RuntimeError('이 역할의 질문에 대한 답변을 기다려 주세요.')
         if action == 'activity':
             if role not in ('main', 'planner', 'builder', 'reviewer', 'tester', 'docs'):
                 raise PermissionError('팀원 역할만 활동을 보고할 수 있습니다.')

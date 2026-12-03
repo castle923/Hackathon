@@ -182,7 +182,7 @@ HELP = {
     'start': "topic, request_id로 요청을 Main Agent에게 보냅니다. Main이 명세를 쓰기 전에 들어온 다른 Planner 요청은 같은 실행에 합쳐집니다(merged=true). 따로 실행하려면 mode='direct', 네 좌석 제안·반론 방식은 mode='proposal'.",
     'read': 'run_id(선택), after(선택)로 작업, 사건과 커서를 읽습니다.',
     'next': 'run_id와 after로 현재 역할의 상태와 다음 행동을 확인합니다.',
-    'ask': '현재 작업에 사람의 결정이 꼭 필요하면 run_id, request_id, text로 질문합니다. room_next에서 답변을 확인하세요.',
+    'ask': '사람의 결정이 꼭 필요한 일을 run_id, request_id, text로 호스트 대기열에 남깁니다. 답변을 기다리지 말고 스스로 판단해 계속 진행하세요. 답변은 이후 room_next에 나타납니다.',
     'test_report': 'Tester: run_id, request_id, artifact, passed, sentences(evidence는 선택)로 현재 후보의 시험 결과를 제출합니다. 4좌석 방식에서는 검증된 시험 영수증의 evidence가 필요합니다.',
     'docs_publish': 'Docs: run_id, request_id, artifact, markdown으로 채택할 후보의 실행·인수 문서를 제출합니다.',
     'post': 'run_id, request_id, kind, sentences, refs; review/reply는 artifact, review는 verdict도 지정합니다.',
