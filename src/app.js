@@ -370,7 +370,7 @@ function renderDoc(run, events, tasks, activities, live) {
   const hubStep = byId("doc-hub-step");
   if (hubStep) hubStep.textContent = current ? `step ${String(stage + 1).padStart(2, "0")} · R${run?.round ?? 1}` : "대기";
   status("doc-loop-caption", !live ? "공개 예시 · 루프가 어떻게 도는지 살펴보세요" : run ? `실행 #${run.id} · ${current?.title ?? "종료됨"}` : "실행 대기");
-  const connected = live ? SEATS.filter((seat) => seat === state.seat || memberName(seat)).length : 4;
+  const connected = live ? SEATS.filter((seat) => seat === state.seat || (memberName(seat) && !seatLeft(seat))).length : 4;
   const models = {main: mainBusy ? "작업 중" : run ? "차례 대기" : "대기",
     build: `연결 ${connected} / ${SEATS.length}${live && run ? ` · 제출 ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : ""}`,
     deep: mainBusy && [1, 2, 4].includes(stage) ? "기준 구현·시험 중" : "대기"};
@@ -1125,6 +1125,16 @@ function memberName(seat) {
   return seat === state.seat && seat > 0 ? state.name : state.members.find(member => member.seat === seat)?.name ?? "";
 }
 
+// Runners report on every open run each poll, so a seat whose runners went quiet on all of them has left the room,
+// even before the host takes the seat back. With no open run there is nothing to tell, so the seat still counts.
+const RUNNER_QUIET_MS = 90000;
+function seatLeft(seat) {
+  if (seat === state.seat) return false;
+  const open = new Set(state.runs.filter((run) => !["accepted", "blocked", "cancelled", "expired"].includes(run.stage)).map((run) => run.id));
+  const reports = (state.runners ?? []).filter((r) => r.seat === seat && open.has(r.run_id));
+  return reports.length > 0 && reports.every((r) => Date.now() - r.last_seen * 1000 > RUNNER_QUIET_MS);
+}
+
 profileNameForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = profileNameForm.querySelector("button");
@@ -1624,7 +1634,7 @@ function renderRoom() {
   // A closed run is the end signal: runners stop reporting on it, so whatever they reported last no longer applies.
   const ended = ["accepted", "blocked", "cancelled", "expired"].includes(active?.stage);
   const runners = (state.runners ?? []).filter(r => r.run_id === active?.id).map(r => ({
-    ...r, ended, delayed: !ended && Date.now() - r.last_seen * 1000 > 90000
+    ...r, ended, delayed: !ended && Date.now() - r.last_seen * 1000 > RUNNER_QUIET_MS
   }));
   renderChanged("seats", [state.seat, state.name, state.members, Boolean(active), [...seen].sort(), runners], () => {
     const seats = document.createDocumentFragment();
@@ -1767,6 +1777,9 @@ function renderAgentMap(live) {
       motion = mainReport?.state ?? (mainRunning ? "working" : "waiting");
       nodeState = mainReport || mainRunning ? "active" : "idle";
       label = mainReport ? `${motionLabels[motion]} · Main 보고` : mainRunning ? "작업 중 · Main 러너 실행" : mainEvents.length ? "조정 기록 있음" : "분배 대기";
+    } else if (run && !data.lease && seatLeft(Number(node))) {
+      motion = "unknown";
+      label = "연결 끊김 · 러너 응답 없음";
     } else if (run) {
       nodeState = data.state;
       motion = data.reported?.state ?? (data.lease ? "working" : "unknown");
