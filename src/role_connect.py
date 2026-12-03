@@ -22,7 +22,7 @@ from runner import Runner, follow_all, print_status
 
 COMMON_TOOLS = ['room_read', 'room_next', 'room_activity', 'room_ask', 'room_wait']
 ROLE_TOOLS = {
-    'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit'],
+    'builder': ['room_claim', 'room_delegate', 'room_renew', 'room_artifact_put', 'room_submit', 'room_artifact_get', 'room_post'],
     'reviewer': ['room_artifact_get', 'room_post'],
     'tester': ['room_artifact_get', 'room_verify', 'room_test_report'],
     'docs': ['room_artifact_get', 'room_docs_publish'],
@@ -51,7 +51,8 @@ BUILDER_GUIDE = """# Flowroom Builder 지침
 3. 배정된 경로(예: builder-N/) 밖의 파일은 만들거나 고치지 않는다.
 4. 막히면 같은 시도를 반복하지 말고 다른 방법(다른 라이브러리, 기능 축소, 목업)을 고른다.
    그래도 안 되면 `room_ask`로 막힌 내용과 시도한 방법을 Main에게 넘긴다. 승인 창이나 입력 대기에서 멈추지 않는다.
-5. MCP 호출은 한 차례에 20회까지다(활동 보고·임대 연장은 세지 않음). 넘으면 결과 업로드·제출·질문만 할 수 있으니 한도 전에 결과를 올린다.
+5. 상호 검토 차례에는 다른 Builder 결과물을 받아 실행해 보고 room_post(kind='peer_review')로 의견만 남긴다. 다음 차례에 내 작업에 달린 의견을 반영해 개선·재제출한다.
+6. MCP 호출은 한 차례에 20회까지다(활동 보고·임대 연장은 세지 않음). 넘으면 결과 업로드·제출·질문만 할 수 있으니 한도 전에 결과를 올린다.
 
 ## 해커톤 심사 기준 (A + B + C) × D
 - A. 기획 의도대로 작동: 핵심 기능이 실제로 동작해야 한다. 실행 방법과 실제 실행 결과를 남긴다.

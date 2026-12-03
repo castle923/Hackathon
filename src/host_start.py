@@ -22,7 +22,8 @@ LOCAL_URL = 'http://127.0.0.1:8787'
 MAIN_DIR = Path.home() / 'Flowroom' / 'main'
 MAIN_PROFILE = 'main'
 MAIN_TOOLS = ['room_read', 'room_next', 'room_wait', 'room_activity', 'room_ask', 'room_post', 'room_delegate',
-              'room_candidate_build', 'room_verify', 'room_candidate', 'room_artifact_get', 'room_revise', 'room_decide']
+              'room_candidate_build', 'room_verify', 'room_candidate', 'room_artifact_get', 'room_revise', 'room_decide',
+              'room_main_put']
 MAIN_TIMEOUT = 1200  # one main turn (design or comparison with sub-agents) is cut after 20 minutes and retried once
 MAIN_MODEL = 'claude-fable-5-2'  # design and judging
 MAIN_FALLBACK_MODEL = 'claude-sonnet-5-5'  # used when the plan's 5-hour limit is hit, until the host resets it
@@ -93,7 +94,10 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
      (예: `builder-1/`, `builder-2/`)로 `room_delegate(title, paths, assignee, provider)` 배정한다. 동시에 내 하위 에이전트
      (`opus-worker`, `sonnet-coder`)를 Agent 도구로 병렬 실행해 `workspace/`에서 같은 주제의 기준 구현·시험을 만든다.
      재배정 지시면 `room_delegate(task_id, assignee, provider)`를 쓴다.
-   - `candidate`: `room_candidate_build` → `room_verify` → `room_candidate` 순서로 취합한다.
+   - (Builder 상호 검토) 모든 Builder가 제출하면 서로의 결과물을 검토하고 한 번 개선해 재제출한다. 그동안 기다린다.
+   - `candidate`: Builder 결과물과 `workspace/` 기준 구현을 비교해 좋은 부분만 골라 **하나의 프로젝트**로 통합한다
+     (`sonnet-coder` 통합, `opus-worker` 실행 확인). `builder-N/` 구조는 남기지 않는다. `room_main_put(files)`로 올리고
+     받은 artifact로 `room_candidate`를 제출한다. 최종 결과물은 이 통합본 하나뿐이다.
    - `decide`: Builder 제출물을 `room_artifact_get`으로 받아 하위 에이전트로 직접 실행·시험하고, 내 기준 구현과 비교한다.
      주제와 심사 기준에 맞으면 `room_decide(verdict="accepted", refs=현재 라운드 test_report·review ID 전부, 없으면 [])`,
      허점이 있으면 `room_revise(task_ids)` 후 고칠 점을 파일·기능 단위로 구체적으로 다시 배정한다.

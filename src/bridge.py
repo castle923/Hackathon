@@ -197,6 +197,7 @@ HELP = {
     'artifact_put': 'builder: run_id, task_id, lease, files(상대경로: 텍스트 객체)로 산출물 스냅샷을 등록합니다.',
     'artifact_get': '참여자: run_id, artifact SHA-256으로 산출물 파일을 읽습니다.',
     'candidate_build': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini): run_id로 완료된 작업을 결합하고 후보 해시를 받습니다.',
+    'main_put': 'Main(직접 요청): run_id, files(상대경로: 텍스트 객체)로 Builder 결과를 통합한 최종 프로젝트 하나를 올리고 후보 해시를 받습니다.',
     'verify': '중재자(직접 요청은 Main, 제안 방식은 4번 Gemini)가 후보를 검증합니다. Tester는 시험 단계에서 같은 run_id와 artifact로 기존 시험 증거를 확인합니다.',
 }
 
