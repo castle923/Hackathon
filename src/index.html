@@ -304,6 +304,14 @@
             <button type="button" id="host-hide-submit">숨기기</button>
             <p id="host-hide-status" class="message" role="status"></p>
           </fieldset>
+          <fieldset id="host-stop">
+            <legend>실행 중단</legend>
+            <p class="muted">멈춰 있는 실행을 취소로 닫습니다. 러너와 에이전트는 더 이상 이 실행을 따라가지 않고, 맡은 작업은 대기 상태로 돌아갑니다. 기록은 남지만 다시 열 수 없습니다.</p>
+            <label for="host-stop-run">진행 중인 실행</label>
+            <select id="host-stop-run"></select>
+            <button type="button" id="host-stop-submit">중단</button>
+            <p id="host-stop-status" class="message" role="status"></p>
+          </fieldset>
         </details>
       </aside>
       <section class="run-overview" aria-labelledby="topic-heading">

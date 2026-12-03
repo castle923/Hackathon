@@ -226,6 +226,22 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.request("GET", "/api/session", headers=member)[2], {"authenticated": False})
         self.assertEqual(self.request("POST", "/api/call/read", {}, bearer, browser=False)[0], 401)
 
+    def test_only_local_host_can_stop_a_run(self):
+        self.hub.engine = Engine(self.db)
+        self.hub.artifacts = Artifacts(self.db)
+        path = "/api/host-stop"
+        member = self.pair(2, "계획자")
+        run = self.request("POST", "/api/call/start", {"topic": "CSV", "request_id": "s-start", "mode": "proposal"}, member)[2]["run_id"]
+        admin = self.admin_cookie(self.admin_code())
+        local = self.local_headers(**admin)
+        for headers in (admin, self.local_headers(), self.local_headers(**member), {**local, "Origin": self.origin}):
+            self.assertEqual(self.request("POST", path, {"run_id": run}, headers)[0], 403)
+        for body in ({}, {"run_id": "1"}, {"run_id": True}, {"run_id": 999}, {"run_id": run, "extra": 1}):
+            self.assertEqual(self.request("POST", path, body, local)[2], {"error": "invalid_run"})
+        status, _, result = self.request("POST", path, {"run_id": run}, local)
+        self.assertEqual((status, result["stage"]), (200, "cancelled"))
+        self.assertEqual(self.request("POST", path, {"run_id": run}, local)[:3:2], (409, {"error": "run_closed"}))
+
     def test_active_lan_url_is_only_returned_to_a_local_admin(self):
         lan_url = "http://192.168.90.12:7410"
         with patch("team_lan_state.active_lan_url", return_value=lan_url):
@@ -808,7 +824,7 @@ class LanHubTest(unittest.TestCase):
         token, _ = self.hub.auth.admin_entry({"code": code})
         admin_headers = {"Cookie": f"agent_room_admin={token}", "Origin": self.origin}
         self.assertEqual(self.request("GET", "/api/session", **admin_headers)[2], {"authenticated": False})
-        for path in ("/api/admin-entry", "/api/team-origin", "/api/host-invite", "/api/host-revoke"):
+        for path in ("/api/admin-entry", "/api/team-origin", "/api/host-invite", "/api/host-revoke", "/api/host-stop"):
             self.assertEqual(self.request("POST", path, {}, **admin_headers)[2], {"error": "local_admin_only"})
         self.assertEqual(self.request("GET", "/api/session", Host=self.hub.local_host)[0], 421)
         for key in ("Forwarded", "X-Forwarded-For", "X-Real-IP", "Via"):
