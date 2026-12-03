@@ -13,7 +13,7 @@ BRIDGE_CODE_SECONDS = 5 * 60
 BRIDGE_SECONDS = 7 * 24 * 60 * 60
 DEVICE_SECONDS = 30 * 24 * 60 * 60
 ADMIN_CODE_SECONDS = 5 * 60
-SEATS = range(1, 5)
+SEATS = range(1, 11)  # up to ten member seats (builders) besides the central main seat 0
 MAIN_PROVIDERS = {"gemini", "codex", "claude"}
 ROLES = {"main": {"gemini"}, "planner": {"gemini"}, "builder": {"codex", "claude"},
          "reviewer": {"codex", "claude"}, "tester": {"codex", "claude"}, "docs": {"codex", "claude"}}
@@ -51,9 +51,17 @@ class Auth:
                 request_id TEXT PRIMARY KEY, secret TEXT NOT NULL, code TEXT NOT NULL,
                 seat INTEGER NOT NULL, name TEXT NOT NULL, expires REAL NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending')""")
-            conn.execute("""CREATE TABLE IF NOT EXISTS seats (
-                seat INTEGER PRIMARY KEY CHECK(seat BETWEEN 1 AND 4),
-                request_id TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL)""")
+            seats_sql = f"""CREATE TABLE IF NOT EXISTS {{}} (
+                seat INTEGER PRIMARY KEY CHECK(seat BETWEEN 1 AND {SEATS[-1]}),
+                request_id TEXT NOT NULL, name TEXT NOT NULL, active INTEGER NOT NULL)"""
+            old = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='seats'").fetchone()
+            if old and f"BETWEEN 1 AND {SEATS[-1]}" not in old["sql"]:
+                # Rooms made for four seats: rebuild the table with the wider seat range, keeping every member.
+                conn.execute(seats_sql.format("seats_wide"))
+                conn.execute("INSERT INTO seats_wide SELECT seat,request_id,name,active FROM seats")
+                conn.execute("DROP TABLE seats")
+                conn.execute("ALTER TABLE seats_wide RENAME TO seats")
+            conn.execute(seats_sql.format("seats"))
             conn.execute("""CREATE TABLE IF NOT EXISTS bridge_codes (
                 digest TEXT PRIMARY KEY, seat INTEGER NOT NULL, request_id TEXT NOT NULL,
                 role TEXT NOT NULL, provider TEXT NOT NULL, expires REAL NOT NULL)""")

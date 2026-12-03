@@ -46,6 +46,24 @@
       </div>
       <div id="public-map-slot" class="public-map-slot">
         <section id="agent-map" aria-label="에이전트 연결도와 진행 현황">
+          <header class="doc-hero" aria-label="Flowroom 루프 개요">
+            <div class="doc-strip"><span><b>Flowroom</b> / Loop room</span><span class="doc-mono" id="doc-id">Doc. FR-LOOP · 해커톤 협업방</span></div>
+            <div class="doc-title">
+              <h2><span class="doc-spark" aria-hidden="true">✦</span> Flowroom</h2>
+              <p class="doc-sub"><span class="c-main">Main · Fable</span> · <span class="c-build">Builder ×N</span> · <span class="c-deep">Sub-agents</span></p>
+              <p class="doc-tag">한 방. 한 루프. <b>모든 단계가 검증됩니다.</b></p>
+              <p class="doc-steps doc-mono">MERGE · PARALLEL BUILD · DEEP JOB · PEER REVIEW · VERIFY · ANSWER · ONE ROOM THREAD</p>
+            </div>
+            <div class="doc-models">
+              <article class="doc-model" data-model="main"><header><b>✦ Main</b><span class="doc-chip">planner + judge</span></header><p class="doc-mono">claude-fable-5-2</p><p class="doc-model-state" data-model-state>대기</p></article>
+              <article class="doc-model" data-model="build"><header><b>✦ Builder</b><span class="doc-chip">parallel worker</span></header><p class="doc-mono">claude-opus-5-5 / codex</p><p class="doc-model-state" data-model-state>연결 0 / 10</p></article>
+              <article class="doc-model" data-model="deep"><header><b>✦ Sub-agents</b><span class="doc-chip">deep job</span></header><p class="doc-mono">opus-worker · sonnet-coder</p><p class="doc-model-state" data-model-state>대기</p></article>
+            </div>
+            <figure class="doc-loop" aria-label="루프 흐름도">
+              <svg id="doc-loop" viewBox="0 0 680 300" role="img" aria-label="현재 실행의 루프 단계"></svg>
+              <figcaption id="doc-loop-caption" class="doc-mono">실행 대기</figcaption>
+            </figure>
+          </header>
           <div class="metrics-strip" aria-label="선택한 실행의 진행 현황">
               <div class="metric" data-metric="discussion">
                 <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-discuss"></use></svg></span><h3>메인 제안</h3><strong data-count>—</strong>
@@ -133,6 +151,16 @@
               <span id="task-star-key" hidden>✦ 빌더 작업 · 이어진 별은 하위 작업</span>
             </footer>
             <p id="map-preview-status" class="preview-status" role="status"></p>
+          </div>
+          <div class="doc-panels" aria-label="실행 출력, 도구, 규칙">
+            <section class="doc-panel"><h3 class="doc-mono">OUTPUT · result</h3><pre id="doc-output" class="doc-mono"></pre></section>
+            <section class="doc-panel"><h3 class="doc-mono">TOOLS · team_room</h3><ul id="doc-tools"></ul></section>
+            <section class="doc-panel"><h3 class="doc-mono">RULES · 모든 에이전트</h3><ul class="doc-rules">
+              <li><span class="doc-chip warn">20회</span>차례당 MCP 호출</li>
+              <li><span class="doc-chip warn">17:00</span>제출 동결</li>
+              <li><span class="doc-chip">1개</span>결과물은 Main 통합본</li>
+              <li><span class="doc-chip ok">근거</span>심사 AI 조작 금지</li>
+            </ul></section>
           </div>
         </section>
       </div>

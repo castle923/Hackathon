@@ -221,6 +221,53 @@ const constellationBends = {
   3: [[.37, .045], [.70, -.04]],
   4: [[.43, -.04], [.74, .03]],
 };
+// Up to ten member seats; seats 5-10 are cloned from seat 1 so they share its model and markup.
+const SEATS = Array.from({length: 10}, (_, index) => index + 1);
+const seatLabel = (seat) => `Gemini ${String(seat).padStart(2, "0")}`;
+for (const seat of SEATS.slice(4)) {
+  constellationBends[seat] = constellationBends[(seat - 1) % 4 + 1];
+  const node = mapWorld?.querySelector('[data-map-node="1"]');
+  const branch = mapWorld?.querySelector('.constellation[data-branch="1"]');
+  if (!node || !branch) break;
+  const copy = node.cloneNode(true);
+  copy.dataset.mapNode = String(seat);
+  copy.querySelector(".node-copy strong").textContent = seatLabel(seat);
+  node.parentElement.append(copy);
+  const wire = branch.cloneNode(true);
+  wire.dataset.branch = String(seat);
+  wire.querySelector("[data-map-edge]").dataset.mapEdge = String(seat);
+  branch.parentElement.insertBefore(wire, mapWorld.querySelector("#task-stars"));
+}
+let presentKey = null;
+// Place the connected seats evenly on an ellipse around Main; empty seats stay hidden until someone joins.
+function layoutSeats(present) {
+  const key = present.join(",");
+  if (key === presentKey) return;
+  const joined = presentKey !== null && present.some((seat) => !presentKey.split(",").includes(String(seat)));
+  presentKey = key;
+  mapCanvas.dataset.seatCount = String(present.length);
+  present.forEach((seat, index) => {
+    const angle = (-135 + index * 360 / present.length) * Math.PI / 180;
+    const node = mapNode(String(seat));
+    node.style.left = `${50 + Math.cos(angle) * 41}%`;
+    node.style.top = `${50 + Math.sin(angle) * 37}%`;
+  });
+  for (const seat of SEATS) {
+    const on = present.includes(seat);
+    mapNode(String(seat)).dataset.present = String(on);
+    const wire = mapWorld.querySelector(`.constellation[data-branch="${seat}"]`);
+    if (wire) wire.dataset.present = String(on);
+  }
+  if (joined && present.length) {
+    const main = mapNode("main");
+    main.dataset.welcome = "";
+    setTimeout(() => delete main.dataset.welcome, 1200);
+  }
+  // Wires follow the stars while they glide to their new places.
+  const started = performance.now();
+  const follow = () => { layoutConstellations(); if (performance.now() - started < 1000) requestAnimationFrame(follow); };
+  requestAnimationFrame(follow);
+}
 const demoStars = [
   {id: -7, assignee: 2, provider: "codex", title: "예시 · 화면 구현"},
   {id: -6, assignee: 3, provider: "claude", title: "예시 · 데이터 처리"},
@@ -230,6 +277,93 @@ const demoStars = [
   {id: -2, parent_id: -6, assignee: 3, provider: "claude", title: "예시 · 입력 검증"},
   {id: -1, parent_id: -7, assignee: 2, provider: "claude", title: "예시 · 검색 결과 목록"},
 ].map(task => ({...task, status: "pending"}));
+
+const LOOP_STAGES = [
+  {key: "merge", title: "주제 병합", sub: "room_start ×N", color: "#4f7ee8", angle: -150},
+  {key: "build", title: "병렬 Builder", sub: "builder-N/ 구현", color: "#2f9e6b", angle: -90},
+  {key: "deep", title: "Main 기준 구현", sub: "sonnet · opus", color: "#e0533e", angle: -30},
+  {key: "peer", title: "상호 검토", sub: "1→2→…→N→1", color: "#c2477a", angle: 30},
+  {key: "verify", title: "통합 · 판정", sub: "main_put → 채점", color: "#4f7ee8", angle: 90},
+  {key: "answer", title: "결과물", sub: "통합본 1개", color: "#7c7f88", angle: 150},
+];
+const TOOL_OF = {start: "room_start", input: "room_start", spec: "room_post · spec", delegate: "room_delegate", claim: "room_claim",
+  submit: "room_submit", peer_review: "room_post · peer_review", candidate: "room_candidate", revise: "room_revise",
+  decide: "room_decide", test_report: "room_test_report", ask: "room_ask"};
+let loopDrawn = false;
+function loopStage(run, events) {
+  if (!run) return -1;
+  if (run.stage === "accepted") return 5;
+  if (["blocked", "cancelled", "expired"].includes(run.stage)) return -1;
+  if (["review", "test", "docs"].includes(run.stage)) return 4;
+  if (["spec", "proposal", "rebuttal"].includes(run.stage)) return 0;
+  const round = run.round ?? 0;
+  const inRound = (event) => (event.body?.round ?? round) === round;
+  const peerDone = events.some((event) => event.kind === "peer_done" && inRound(event));
+  const peerSeen = events.some((event) => event.kind === "peer_review" && inRound(event));
+  if (peerSeen && !peerDone) return 3;
+  return events.some((event) => event.kind === "delegate") ? 1 : 0;
+}
+function drawLoop() {
+  const svg = byId("doc-loop");
+  if (!svg || loopDrawn) return;
+  loopDrawn = true;
+  const ns = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs, parent = svg) => { const el = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); parent.append(el); return el; };
+  make("ellipse", {class: "ring", cx: 340, cy: 150, rx: 250, ry: 112});
+  const runner = make("circle", {class: "runner", r: 4});
+  const motion = make("animateMotion", {dur: "9s", repeatCount: "indefinite", path: "M590 150 A250 112 0 1 1 90 150 A250 112 0 1 1 590 150"}, runner);
+  motion.setAttribute("rotate", "auto");
+  const hub = make("g", {class: "hub"});
+  make("circle", {cx: 340, cy: 150, r: 46, fill: "var(--paper)", stroke: "var(--line)"}, hub);
+  make("circle", {class: "hub-ring", cx: 340, cy: 150, r: 53, stroke: "var(--primary)", id: "doc-hub-ring"}, hub);
+  make("text", {x: 340, y: 142, "text-anchor": "middle", "font-size": 18, fill: "var(--primary)"}, hub).textContent = "✦";
+  const step = make("text", {x: 340, y: 166, "text-anchor": "middle", "font-size": 12, id: "doc-hub-step"}, hub);
+  step.textContent = "대기";
+  for (const stage of LOOP_STAGES) {
+    const x = 340 + Math.cos(stage.angle * Math.PI / 180) * 250, y = 150 + Math.sin(stage.angle * Math.PI / 180) * 112;
+    const g = make("g", {class: "stage", "data-stage": stage.key, style: `--stage:${stage.color}`});
+    make("rect", {x: x - 68, y: y - 21, width: 136, height: 42, rx: 9}, g);
+    make("circle", {cx: x - 54, cy: y - 7, r: 7, fill: stage.color, opacity: .18}, g);
+    make("text", {x: x - 54, y: y - 3, "text-anchor": "middle", "font-size": 10, fill: stage.color}, g).textContent = String(LOOP_STAGES.indexOf(stage) + 1);
+    make("text", {x: x - 42, y: y - 3}, g).textContent = stage.title;
+    make("text", {x: x - 58, y: y + 13, class: "sub"}, g).textContent = stage.sub;
+  }
+}
+function renderDoc(run, events, tasks, activities, live) {
+  if (!byId("doc-loop")) return;
+  drawLoop();
+  const stage = live ? loopStage(run, events) : Math.floor(Date.now() / 2600) % LOOP_STAGES.length;
+  const mainBusy = live && run && ((state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running")
+    || activities.some((a) => a.seat === 0 && ["thinking", "working"].includes(a.state)));
+  for (const g of byId("doc-loop").querySelectorAll(".stage")) {
+    const index = LOOP_STAGES.findIndex((s) => s.key === g.dataset.stage);
+    g.dataset.on = String(index === stage || (g.dataset.stage === "deep" && stage === 1 && mainBusy));
+  }
+  const current = LOOP_STAGES[stage];
+  byId("doc-hub-ring")?.setAttribute("stroke", current?.color ?? "var(--line)");
+  const hubStep = byId("doc-hub-step");
+  if (hubStep) hubStep.textContent = current ? `step ${String(stage + 1).padStart(2, "0")} · R${run?.round ?? 1}` : "대기";
+  status("doc-loop-caption", !live ? "공개 예시 · 루프가 어떻게 도는지 살펴보세요" : run ? `실행 #${run.id} · ${current?.title ?? "종료됨"}` : "실행 대기");
+  const connected = live ? SEATS.filter((seat) => seat === state.seat || memberName(seat)).length : 4;
+  const models = {main: mainBusy ? "작업 중" : run ? "차례 대기" : "대기",
+    build: `연결 ${connected} / ${SEATS.length}${live && run ? ` · 제출 ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : ""}`,
+    deep: mainBusy && [1, 2, 4].includes(stage) ? "기준 구현·시험 중" : "대기"};
+  for (const card of document.querySelectorAll(".doc-model")) {
+    card.querySelector("[data-model-state]").textContent = models[card.dataset.model];
+    card.dataset.active = String({main: [0, 4], build: [1, 3], deep: [2]}[card.dataset.model].includes(stage));
+  }
+  const output = byId("doc-output");
+  if (output) output.textContent = JSON.stringify(run ? {run: run.id, stage: run.stage, round: run.round ?? 0,
+    builders: connected, submitted: `${tasks.filter((t) => t.status === "done").length}/${tasks.length}`,
+    result: run.stage === "accepted" ? "Main 통합본 1개 (ZIP)" : "진행 중"} : {stage: "대기", builders: connected}, null, 2);
+  const tools = byId("doc-tools");
+  if (tools) {
+    const recent = [...new Set(events.slice(-40).map((e) => TOOL_OF[e.kind]).filter(Boolean).reverse())].slice(0, 6);
+    const latest = TOOL_OF[events.at(-1)?.kind];
+    const list = recent.length ? recent : ["room_start", "room_delegate", "room_submit", "room_post · peer_review", "room_main_put", "room_decide"];
+    tools.replaceChildren(...list.map((name) => { const li = element("li"); li.dataset.on = String(name === latest); li.append(element("span", name), element("span", recent.length ? "최근 사용" : "")); return li; }));
+  }
+}
 
 function setFitScale(scale) {
   if (scale === fitScale) return;
@@ -1068,7 +1202,7 @@ function renderAgyConnection() {
     status("agy-connect-status", agyExpiredMessage, "error");
   }
   const active = Boolean(agyConnection);
-  const member = Number.isInteger(state.seat) && state.seat >= 1 && state.seat <= 4;
+  const member = Number.isInteger(state.seat) && state.seat >= 1 && state.seat <= SEATS.length;
   const joinNotice = byId("agy-connect-join");
   joinNotice.hidden = state.seat !== null || !(active || agyExpired);
   status("agy-connect-join", active
@@ -1447,7 +1581,8 @@ function renderRoom() {
   }));
   renderChanged("seats", [state.seat, state.name, state.members, Boolean(active), [...seen].sort(), runners], () => {
     const seats = document.createDocumentFragment();
-    for (let seat = 1; seat <= 4; seat++) {
+    const taken = SEATS.filter((seat) => seat === state.seat || memberName(seat));
+    for (const seat of taken) {
       const own = seat === state.seat;
       const item = element("li", undefined, "seat");
       item.dataset.own = String(own);
@@ -1455,7 +1590,7 @@ function renderRoom() {
       token.setAttribute("aria-hidden", "true");
       const labels = element("div");
       const member = memberName(seat);
-      const label = member ? `Gemini 0${seat} · ${member}` : `Gemini 0${seat}`;
+      const label = member ? `${seatLabel(seat)} · ${member}` : seatLabel(seat);
       labels.append(element("strong", own ? `${label} (내 좌석)` : label),
         element("small", own ? "이 브라우저 연결됨" : !active ? "선택한 실행 없음" : seen.has(seat) ? "이 실행에 Gemini 메인 기록 있음" : "이 실행에 Gemini 메인 기록 없음"));
       item.append(token, labels);
@@ -1465,6 +1600,8 @@ function renderRoom() {
       }
       seats.append(item);
     }
+    const free = SEATS.length - taken.length;
+    if (free) seats.append(element("li", `빈 좌석 ${free}개 · 최대 ${SEATS.length}석`, "seat seat-free"));
     return seats;
   });
   const visibleRuns = state.runs.filter((run) => !run.hidden);
@@ -1546,6 +1683,9 @@ function renderAgentMap(live) {
   status("map-context", demoCount ? "분배 예시" : live ? !state.loaded ? "불러오는 중" : run ? `실행 #${run.id}${state.catchingUp ? " · 기록 불러오는 중" : ""}${stale ? " · 마지막 조회" : ""}` : "실행 대기" : "공개 예시");
   const taskSummary = tasks.length ? `작업 ${tasks.filter((t) => t.status === "done").length}/${tasks.length} 완료` : "배정된 작업 없음";
   status("map-summary", live ? run ? `${taskSummary} · 기록 ${events.length}건${state.catchingUp ? " 이상" : ""}` : "선택한 실행이 없습니다." : "공개 예시 · 네 좌석으로 전달되는 흐름을 살펴보세요.");
+  // Live rooms show only connected seats; the public example keeps its four demo seats.
+  layoutSeats(live && demoCount === 0 ? SEATS.filter((seat) => seat === state.seat || memberName(seat)) : SEATS.slice(0, 4));
+  renderDoc(run, events, tasks, activities, live && demoCount === 0);
   for (const button of map.querySelectorAll("[data-map-node]")) {
     const node = button.dataset.mapNode;
     const data = node === "main" ? null : branch(Number(node));
@@ -1958,6 +2098,8 @@ setInterval(() => {
     2: {phase: 4.87, yaw: 0.57},
     3: {phase: 7.02, yaw: -0.66},
     4: {phase: 8.33, yaw: 0.54},
+    // Seats 5-10 get their own phase and alternating yaw so the extra stars do not move in lockstep.
+    ...Object.fromEntries([5, 6, 7, 8, 9, 10].map((seat) => [seat, {phase: 9.4 + seat * 1.37, yaw: seat % 2 ? -0.58 : 0.56}])),
   };
   const FRAME_MS = 46, GRID = 64, MASK = GRID - 1;
   const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
@@ -2383,7 +2525,7 @@ setInterval(() => {
     for (const entry of entries) size.observe(entry.canvas);
     if (detailContext) size.observe(detail);
     new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
-    new MutationObserver(redraw).observe(mapWorld, {subtree: true, attributes: true, attributeFilter: ["data-linked"]});
+    new MutationObserver(redraw).observe(mapWorld, {subtree: true, attributes: true, attributeFilter: ["data-linked", "data-present"]});
     window.addEventListener("resize", redraw);
     window.addEventListener("flowroom-camera", ({detail: cameraView}) => {
       if (!cameraView) return;
