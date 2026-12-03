@@ -18,6 +18,15 @@ class HostStartTest(unittest.TestCase):
     def write(self, **values):
         self.settings.write_text(json.dumps({'ip': '8.8.8.8', 'public_port': 443, 'local_port': 443, **values}), encoding='utf-8')
 
+    def test_event_date_is_passed_to_the_room_and_checked(self):
+        with patch.dict(host_start.os.environ, {}, clear=False), patch.object(host_start, 'run') as run:
+            host_start.os.environ.pop('FLOWROOM_EVENT_DATE', None)
+            self.assertEqual(host_start.main(['--event-date', '2026-12-06']), 0)
+            self.assertEqual(host_start.os.environ['FLOWROOM_EVENT_DATE'], '2026-12-06')
+            run.assert_called_once()
+            with self.assertRaises(SystemExit), patch('sys.stderr'):
+                host_start.main(['--event-date', '12/06'])
+
     def test_saved_share_needs_the_hosts_earlier_consent(self):
         with patch.object(ip_share, 'SETTINGS', self.settings):
             with self.assertRaises(ValueError):

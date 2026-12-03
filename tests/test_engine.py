@@ -380,6 +380,44 @@ class EngineTest(unittest.TestCase):
             result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='c'*64, refs=[], verdict='accepted', sentences=one)
         self.assertEqual(result['stage'], 'accepted')
 
+    def test_clock_rules_hold_only_on_the_event_day(self):
+        evening_before = time.mktime((2026, 12, 5, 20, 0, 0, 0, 0, -1))
+        event_day = time.mktime((2026, 12, 6, 16, 50, 0, 0, 0, -1))
+        with patch('engine.DECIDE_BY', '16:45'), patch('engine.EVENT_DATE', '2026-12-06'):
+            self.assertFalse(engine.decision_due(evening_before))
+            self.assertTrue(engine.decision_due(event_day))
+        with patch('engine.DECIDE_BY', '16:45'), patch('engine.EVENT_DATE', ''):
+            self.assertTrue(engine.decision_due(evening_before))
+
+    def test_after_the_deadline_main_closes_a_run_that_has_no_tasks(self):
+        one = ['확인했습니다.']
+        self.run = self.call(1, 'planner', 'gemini', 'start', topic='요청', mode='direct')['run_id']
+        self.call(0, 'main', 'gemini', 'post', run_id=self.run, kind='spec', sentences=one, refs=[])
+        with patch('engine.DECIDE_BY', '00:00'):
+            job = self.main_action()
+            self.assertEqual(job['action_key'].split(':')[6], 'candidate')
+            self.call(0, 'main', 'gemini', 'candidate', run_id=self.run, artifact='c'*64, evidence='main-review')
+            result = self.call(0, 'main', 'gemini', 'decide', run_id=self.run, artifact='c'*64, refs=[], verdict='accepted', sentences=one)
+        self.assertEqual(result['stage'], 'accepted')
+
+    def test_builders_start_no_new_work_after_the_deadline(self):
+        tasks = self.builders_only_run()
+        with patch('engine.DECIDE_BY', '00:00'):
+            job = self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']
+            self.assertFalse(job['runnable'])
+            self.assertIn('판정 마감', job['instruction'])
+        self.assertTrue(self.call(1, 'builder', 'claude', 'next', run_id=self.run)['next_action']['runnable'])
+
+    def test_main_is_told_to_use_peer_reviews_cut_short(self):
+        tasks = self.builders_only_run()
+        self.submit(1, tasks[0], 'a'*64)
+        self.submit(2, tasks[1], 'b'*64)
+        self.call(1, 'builder', 'claude', 'post', run_id=self.run, kind='peer_review', task_id=tasks[1], sentences=['확인했습니다.'])
+        with patch('engine.time.time', return_value=time.time() + engine.PEER_WAIT_SECONDS + 1):
+            job = self.main_action()
+        self.assertEqual(job['action_key'].split(':')[6], 'candidate')
+        self.assertIn('peer_review 의견을 통합에 반영', job['instruction'])
+
     def test_decision_deadline_only_counts_once_reached(self):
         day = time.mktime((2026, 12, 6, 16, 44, 0, 0, 0, -1))
         with patch('engine.DECIDE_BY', '16:45'):
