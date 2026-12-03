@@ -1376,3 +1376,14 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 /* Many seats: keep each seat label on one line instead of breaking words. */
 .map-canvas[data-seat-count] .seat-node .node-copy :is(strong, small, .node-member) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) .seat-node .node-copy { font-size: .86em; }
+
+/* Host panel: the two addresses members use, side by side with a copy button each. */
+.team-addresses, .team-invite { display: grid; gap: 6px; margin-bottom: 12px; }
+.team-addresses h3, .team-invite h3 { font-size: .92rem; }
+.team-address { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 7px 9px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+/* The sidebar is narrow: the kind sits on its own line and the address wraps only at its dots and colons. */
+.team-address-kind { grid-column: 1 / -1; font-size: .74rem; font-weight: 700; color: var(--muted); }
+.team-address a { min-width: 0; overflow-wrap: break-word; word-break: normal; font-size: .8rem; line-height: 1.35; }
+.team-address button { padding: 3px 9px; font-size: .78rem; }
+.team-address a[data-missing=true] { color: var(--muted); text-decoration: none; }

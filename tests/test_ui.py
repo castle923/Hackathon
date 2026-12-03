@@ -1002,73 +1002,33 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.until(host_view)
         await cdp.map_shape('live-map-slot')
         assert await cdp.evaluate("document.querySelector('#mobile-connect').open")
-        assert await cdp.evaluate("!document.querySelector('#team-lan-setup').hidden && "
-                                  "document.querySelector('#team-lan-address').hidden && "
-                                  "document.querySelector('#team-lan-setup').innerText.includes('team-lan.cmd')")
-        await cdp.evaluate("document.querySelector('#team-https').open = true")
-        assert await cdp.evaluate("document.querySelector('#mobile-connect-setup').getClientRects().length > 0 && (!document.querySelector('#mobile-room-url') || document.querySelector('#mobile-room-url').getClientRects().length === 0)")
-        connection_help = await cdp.evaluate("document.querySelector('#mobile-connect').innerText")
-        assert 'ip-share.cmd' in connection_help and 'https://IP:포트' in connection_help
-        assert '브라우저가 신뢰하는 인증서' in connection_help
-        assert 'team-network.cmd' in connection_help and '팀원도 같은 사설망에 연결' in connection_help
+        # The host panel shows only the two member addresses, the invite, seat disconnect and run hiding.
+        for gone in ('#team-https', '#team-origin', '#team-lan-refresh', '#team-lan-setup', '#host-main'):
+            assert await cdp.evaluate(f"!document.querySelector('{gone}')")
+        assert await cdp.evaluate("document.querySelectorAll('#host-revoke-seat option').length === 11")
+        assert await cdp.evaluate("document.querySelector('#team-lan-url').dataset.missing === 'true' && document.querySelector('#team-lan-copy').disabled")
         team_origin = 'https://203.0.113.25:9443'
-        await cdp.evaluate("document.querySelector('#team-origin').value = " + json.dumps(' ' + team_origin + ' ') +
-                           "; document.querySelector('#team-origin-form').requestSubmit()")
-        await cdp.until("document.querySelector('#mobile-room-url').textContent === " + json.dumps(team_origin))
-
-        # Publish a listener fixture in the isolated database without connecting to a LAN adapter.
         lan_origin = 'http://192.168.9.9:7410'
         now = time.time()
         with closing(sqlite3.connect(hub.db_path)) as conn, conn:
+            save_team_origin(conn, team_origin)
             conn.execute("CREATE TABLE host_instances(port INTEGER PRIMARY KEY, instance TEXT, pid INTEGER, started REAL, stopping INTEGER)")
             conn.execute("INSERT INTO host_instances VALUES(7410,'fixture',1234,?,0)", (now - 1,))
             publish_lan(conn, lan_origin, 1234, now)
-        await cdp.evaluate("document.querySelector('#team-lan-refresh').click()")
-        await cdp.until("!document.querySelector('#team-lan-address').hidden && "
-                        "document.querySelector('#team-lan-url').getAttribute('href') === " + json.dumps(lan_origin))
-        assert await cdp.evaluate("document.querySelector('#team-lan-setup').hidden && "
-                                  "document.querySelector('#mobile-room-url').textContent === " + json.dumps(team_origin))
+        await cdp.evaluate("document.querySelector('#mobile-connect').open = false")
+        await cdp.evaluate("document.querySelector('#mobile-connect').open = true")
+        await cdp.until("document.querySelector('#team-lan-url').getAttribute('href') === " + json.dumps(lan_origin) +
+                        " && document.querySelector('#mobile-room-url').getAttribute('href') === " + json.dumps(team_origin))
         await cdp.evaluate("""Object.defineProperty(navigator.clipboard, 'writeText', {
             value: async (text) => { window.copiedLanAddress = text; }
         }); document.querySelector('#team-lan-copy').click()""")
         assert await cdp.evaluate("window.copiedLanAddress === " + json.dumps(lan_origin))
         await cdp.until("document.querySelector('#team-lan-copy-status').textContent.includes('복사했습니다')")
-        with closing(sqlite3.connect(hub.db_path)) as conn, conn:
-            conn.execute("UPDATE host_instances SET stopping=1 WHERE port=7410")
-        await cdp.evaluate("document.querySelector('#team-lan-refresh').click()")
-        await cdp.until("document.querySelector('#team-lan-address').hidden && !document.querySelector('#team-lan-setup').hidden")
-
-        await cdp.evaluate("document.querySelector('#team-origin').value = 'http://invalid.example.test'; "
-                           "document.querySelector('#team-origin-form').requestSubmit()")
-        await cdp.until("document.querySelector('#team-origin-status').dataset.tone === 'error'")
-        assert await cdp.evaluate("document.querySelector('#team-origin-status').textContent.includes('팀원이 사용할 HTTPS 주소')")
-        assert await cdp.evaluate("document.querySelector('#mobile-room-url').textContent === " + json.dumps(team_origin))
-        await cdp.call('Page.reload')
-        await cdp.until(host_view)
-        await cdp.evaluate("document.querySelector('#team-https').open = true")
-        assert await cdp.evaluate("document.querySelector('#team-origin').value === " + json.dumps(team_origin))
-        await cdp.evaluate("document.querySelector('#mobile-connect').open = false; "
-                           "document.querySelector('#team-origin').value = 'https://unsaved.example.test'")
-        wizard_origin = 'https://198.51.100.25:8443'
-        with closing(sqlite3.connect(hub.db_path)) as conn, conn:
-            save_team_origin(conn, wizard_origin)
-        await cdp.evaluate("document.querySelector('#mobile-connect').open = true")
-        await cdp.until("document.querySelector('#mobile-room-url').textContent === " + json.dumps(wizard_origin))
-        assert await cdp.evaluate("document.querySelector('#mobile-room-url').getAttribute('href') === " + json.dumps(wizard_origin))
-        assert await cdp.evaluate("document.querySelector('#mobile-copy').innerText === '주소 복사'")
-        sharing_help = await cdp.evaluate("document.querySelector('#team-join-help').innerText")
-        assert '각자의 초대 코드' in sharing_help and '좌석을 선택' in sharing_help
-        assert '사설망' not in sharing_help
-        assert await cdp.evaluate("document.querySelector('#team-origin').value === 'https://unsaved.example.test'")
-        await cdp.evaluate("document.querySelector('#team-origin-clear').click()")
-        await cdp.until("document.querySelector('#mobile-connect-address').hidden && document.querySelector('#team-origin').value === ''")
-        await cdp.until("document.querySelector('#team-origin-status').textContent.includes('제거했습니다')")
         assert await cdp.evaluate("document.querySelector('#bridge-panel').hidden")
         assert await cdp.evaluate("document.querySelector('#profile-panel').hidden")
         assert await cdp.evaluate(api_status_expr(release_path)) == 200
         await cdp.call('Page.reload')
         await cdp.until(host_view)
-        assert await cdp.evaluate("document.querySelector('#mobile-connect-address').hidden && document.querySelector('#team-origin').value === ''")
         await cdp.evaluate("document.querySelector('#compose-panel').open=true; document.querySelector('#topic').value='관리자 시작 확인'; document.querySelector('#start-form button[type=submit]').click()")
         await cdp.until("document.querySelector('#topic-heading').textContent === '관리자 시작 확인'")
         assert CHILD_TASK not in (await cdp.map_select('3'))['list']
