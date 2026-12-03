@@ -27,6 +27,7 @@ const errors = {
   admin_code_unavailable: "관리자 입장 코드가 만료되었거나 이미 사용되었습니다. 호스트에서 새 코드를 발급하세요.",
   local_admin_only: "호스트에서 주소의 호스트 이름이 127.0.0.1인 페이지를 열어 주세요.",
   invalid_run: "실행을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 고르세요.",
+  run_closed: "이미 끝난 실행입니다. 목록을 새로고침하세요.",
   authentication_required: "이 브라우저의 연결을 다시 확인하세요.",
   internal_error: "서버에서 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
 };
@@ -875,6 +876,42 @@ hostHideSubmit.addEventListener("click", async () => {
   }
 });
 
+const hostStopRun = byId("host-stop-run");
+const hostStopSubmit = byId("host-stop-submit");
+const closedStages = ["accepted", "blocked", "cancelled", "expired"];
+function renderStopOptions() {
+  const keep = hostStopRun.value;
+  const open = [...state.runs].reverse().filter((run) => !closedStages.includes(run.stage));
+  const options = open.map((run) => {
+    const topic = String(run.topic ?? "").split("
+")[0];
+    const option = element("option", `#${run.id} · ${topic.length > 28 ? topic.slice(0, 28) + "…" : topic}${run.hidden ? " · 숨김" : ""}`);
+    option.value = run.id;
+    return option;
+  });
+  if (!options.length) options.push(element("option", "진행 중인 실행 없음"));
+  hostStopRun.replaceChildren(...options);
+  if ([...hostStopRun.options].some((option) => option.value === keep)) hostStopRun.value = keep;
+  hostStopSubmit.disabled = !open.length;
+}
+hostStopSubmit.addEventListener("click", async () => {
+  const run = state.runs.find((item) => item.id === Number(hostStopRun.value));
+  if (teamOriginPanel.hidden || !run || hostStopSubmit.disabled) return;
+  if (!confirm(`실행 #${run.id}을 중단할까요? 중단한 실행은 다시 열 수 없습니다.`)) return;
+  hostStopSubmit.disabled = true;
+  status("host-stop-status", "중단하는 중입니다.", "waiting");
+  try {
+    await api("host-stop", { run_id: run.id });
+    status("host-stop-status", `실행 #${run.id}을 중단했습니다.`);
+    void refresh();
+  } catch (error) {
+    status("host-stop-status", error.message, "error");
+    if ([401, 403].includes(error.status)) void refresh();
+  } finally {
+    hostStopSubmit.disabled = false;
+  }
+});
+
 function showRoom(session) {
   resetMapPreview();
   setRoomView("map");
@@ -1355,6 +1392,7 @@ async function refresh() {
     if (state.runs.find((run) => run.id === state.run)?.hidden) state.run = null;
     state.run ??= state.runs.filter((run) => !run.hidden).at(-1)?.id ?? null;
     renderHideOptions();
+    renderStopOptions();
     if (state.run !== priorRun) resetMapPreview();
     state.loaded = true;
     mapConnected = true;

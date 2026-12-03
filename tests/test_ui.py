@@ -1010,6 +1010,7 @@ async def scenario(port, hub, browser, profile, screenshots):
         for gone in ('#team-https', '#team-origin', '#team-lan-refresh', '#team-lan-setup', '#host-main'):
             assert await cdp.evaluate(f"!document.querySelector('{gone}')")
         assert await cdp.evaluate("document.querySelectorAll('#host-revoke-seat option').length === 11")
+        assert await cdp.evaluate("document.querySelector('#host-stop-submit') !== null && document.querySelector('#host-stop-run') !== null")
         assert await cdp.evaluate("document.querySelector('#team-lan-url').dataset.missing === 'true' && document.querySelector('#team-lan-copy').disabled")
         team_origin = 'https://203.0.113.25:9443'
         lan_origin = 'http://192.168.9.9:7410'
