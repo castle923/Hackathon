@@ -55,6 +55,9 @@ BUILDER_GUIDE = """# Flowroom Builder 지침
    `room_ask` 뒤에도 답변을 기다리지 않는다. 할 수 있는 만큼(기능 축소·목업 포함) 구현해 `room_artifact_put` → `room_submit`으로 제출하고, 답변은 다음 차례에 반영한다.
 5. 상호 검토 차례에는 다른 Builder 결과물을 받아 실행해 보고 room_post(kind='peer_review')로 의견만 남긴다. 다음 차례에 내 작업에 달린 의견을 반영해 개선·재제출한다.
 6. MCP 호출은 한 차례에 20회까지다(활동 보고·임대 연장은 세지 않음). 넘으면 결과 업로드·제출·질문만 할 수 있으니 한도 전에 결과를 올린다.
+7. 프로세스는 내가 띄운 것만 그 PID로 끈다. `taskkill /IM python.exe`, `taskkill /F /IM node.exe`, `Stop-Process -Name`,
+   `pkill`·`killall`처럼 프로그램 이름으로 끄지 않는다. 이 PC의 러너와 방 브리지도 Python이라 함께 꺼져 Builder가 멈춘다.
+   시험용 서버는 띄울 때 PID를 기록하거나(`Start-Process -PassThru`의 Id, `$!`) 쓰지 않는 포트를 골라 쓰고, 끝나면 그 PID만 끈다.
 
 ## 해커톤 심사 기준 (A + B + C) × D
 - A. 기획 의도대로 작동: 핵심 기능이 실제로 동작해야 한다. 실행 방법과 실제 실행 결과를 남긴다.

@@ -64,9 +64,14 @@ class HostStartTest(unittest.TestCase):
         self.assertEqual(cli[cli.index('--permission-mode') + 1], 'bypassPermissions')
         fallback = json.loads(main.argv[main.argv.index('--fallback-argv-json') + 1])
         self.assertEqual(fallback[fallback.index('--model') + 1], host_start.MAIN_FALLBACK_MODEL)
-        self.assertIn('심사 기준', (Path(self.tmp.name) / 'CLAUDE.md').read_text(encoding='utf-8'))
+        instructions = (Path(self.tmp.name) / 'CLAUDE.md').read_text(encoding='utf-8')
+        self.assertIn('심사 기준', instructions)
+        # Killing python.exe by name would take down this host's own room server, runner and bridge.
+        self.assertIn('taskkill /IM python.exe', instructions)
         for name, (model, _) in host_start.SUB_AGENTS.items():
-            self.assertIn(f'model: {model}', (Path(self.tmp.name) / '.claude' / 'agents' / f'{name}.md').read_text(encoding='utf-8'))
+            agent = (Path(self.tmp.name) / '.claude' / 'agents' / f'{name}.md').read_text(encoding='utf-8')
+            self.assertIn(f'model: {model}', agent)
+            self.assertIn('그 PID로 끄고', agent)
 
 
 if __name__ == '__main__':

@@ -96,6 +96,9 @@ class RoleConnectTest(unittest.TestCase):
         _, entry = role_connect.prepare_role_dir(self.root / 'b', 'claude', self.python, 'p', 'builder')
         self.assertEqual(entry['args'][-2:], ['--max-calls', str(role_connect.MAX_CALLS)])
         self.assertIn('심사 기준', (self.root / 'b' / 'AGENTS.md').read_text(encoding='utf-8'))
+        # The runner and room bridge on this laptop are python too, so agents must never kill python by name.
+        for name in ('CLAUDE.md', 'AGENTS.md'):
+            self.assertIn('taskkill /IM python.exe', (self.root / 'b' / name).read_text(encoding='utf-8'))
 
     def test_saved_profile_reused_and_expired_one_repaired(self):
         profile = role_connect.profile_name(ORIGIN, 'claude', 'builder')
