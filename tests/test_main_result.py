@@ -75,5 +75,16 @@ class MainSingleResultTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.artifacts.release_files(self.rid, 'f' * 64)
 
+class FolderPathTest(unittest.TestCase):
+    def test_folder_assignment_takes_files_beneath_it(self):
+        from artifacts import matches_paths
+        self.assertTrue(matches_paths({'builder-2/index.html': 'a', 'builder-2/tests/t.js': 'b'}, ['builder-2']))
+        self.assertTrue(matches_paths({'builder-2/index.html': 'a'}, ['builder-2/']))
+        self.assertFalse(matches_paths({'index.html': 'a'}, ['builder-2']))
+        self.assertFalse(matches_paths({'builder-22/x': 'a'}, ['builder-2']))
+        self.assertTrue(matches_paths({'a.py': 'x'}, ['a.py']))
+        self.assertFalse(matches_paths({'a.py': 'x'}, ['a.py', 'b.py']))  # exact file paths stay required
+
+
 if __name__ == '__main__':
     unittest.main()
