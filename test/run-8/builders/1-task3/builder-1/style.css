@@ -1,0 +1,28 @@
+:root { --bg:#f6f4f1; --card:#fff; --fg:#222; --muted:#666; --accent:#c0392b; --rest:#1e7a5a; --border:#ddd; }
+* { box-sizing: border-box; }
+body { margin:0; font-family: system-ui, -apple-system, "Malgun Gothic", sans-serif; background:var(--bg); color:var(--fg); }
+.widget { max-width: 440px; margin: 0 auto; padding: 16px; display:grid; gap:12px; }
+.widget > section, .settings { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+.timer { text-align:center; }
+.phase { margin:0; font-size:1.1rem; color:var(--accent); }
+body.rest .phase { color:var(--rest); }
+.time { margin:8px 0; font-size: clamp(3rem, 18vw, 5rem); font-variant-numeric: tabular-nums; font-weight:700; }
+.cycle, .hint, .empty { color:var(--muted); font-size:.85rem; margin:4px 0; }
+.field { display:block; text-align:left; margin:10px 0; font-size:.9rem; }
+.field input { display:block; width:100%; margin-top:4px; padding:8px; font-size:1rem; border:1px solid var(--border); border-radius:8px; }
+.controls { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:8px; }
+button { padding:10px 16px; font-size:1rem; border-radius:8px; border:1px solid var(--border); background:#fafafa; cursor:pointer; min-width:88px; }
+button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+body.rest button.primary { background:var(--rest); border-color:var(--rest); }
+button.danger { color:var(--accent); margin-top:8px; }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline:3px solid #2a6fdb; outline-offset:2px; }
+h2 { margin:0 0 8px; font-size:1rem; }
+.stats dl { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0; }
+.stats dt { color:var(--muted); font-size:.85rem; }
+.stats dd { margin:0; font-size:1.6rem; font-weight:700; }
+#record-list { margin:0; padding-left:20px; font-size:.9rem; }
+#record-list li { padding:4px 0; border-bottom:1px solid #eee; overflow-wrap:anywhere; }
+.settings summary { cursor:pointer; font-weight:600; }
+fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+@media (max-width: 360px) { .widget { padding:8px; } button { min-width:0; flex:1; } }
