@@ -7,6 +7,7 @@ For every accepted direct run that is not published yet, in a dedicated clone (n
 Progress is kept in the room DB table `publications`, which the dashboard shows next to the result.
 """
 import argparse
+import json
 from contextlib import closing
 from pathlib import Path
 import shutil
@@ -67,23 +68,49 @@ def publish(db_path, run, remote, clone, gh='gh'):
     ensure_clone(remote, clone)
     folder = f'test/run-{run}'
     branch = f'results/run-{run}'
-    _run(['git', 'checkout', '--quiet', '-B', branch, 'origin/main'], clone)
-    if (clone / folder).exists():
-        shutil.rmtree(clone / folder)  # a retry after a failed push: rebuild the folder from the room DB
-    export_run.export(db_path, run, clone / folder)
-    _run(['git', 'add', '--', folder], clone)
-    topic = export_run_topic(db_path, run)
-    _run(['git', 'commit', '--quiet', '-m', f'Add result of room run #{run}: {topic}\n\nExported by Flowroom after Main accepted the run.'], clone)
-    _run(['git', 'push', '--quiet', '--force-with-lease', '-u', 'origin', branch], clone)
-    _record(db_path, run, 'publishing', folder=folder)
-    url = _run([gh, 'pr', 'create', '--base', 'main', '--head', branch, '--title', f'결과물: 실행 #{run} {topic}',
-                '--body', f'Main이 채택한 실행 #{run}의 결과물입니다. `{folder}/README.md`에 명세·작업·판정 기록이 있고, '
-                          f'`{folder}/result/`가 Main 통합본입니다.\n\nFlowroom 호스트가 자동으로 올렸습니다.'], clone)
+    # A retry picks up where the last attempt stopped: a pull request that was opened (or even merged) is reused,
+    # never opened again, so a failed merge does not turn into "already exists" on every later try.
+    existing = existing_pr(clone, branch, gh)
+    if existing and existing['state'] == 'MERGED':
+        return _merged(db_path, run, clone, folder, existing['url'])
+    if existing and existing['state'] == 'OPEN':
+        url = existing['url']
+    else:
+        _run(['git', 'checkout', '--quiet', '-B', branch, 'origin/main'], clone)
+        if (clone / folder).exists():
+            shutil.rmtree(clone / folder)  # a retry after a failed push: rebuild the folder from the room DB
+        export_run.export(db_path, run, clone / folder)
+        _run(['git', 'add', '--', folder], clone)
+        if not _run(['git', 'diff', '--cached', '--name-only'], clone):
+            return _merged(db_path, run, clone, folder, None)  # main already has exactly this result
+        topic = export_run_topic(db_path, run)
+        _run(['git', 'commit', '--quiet', '-m', f'Add result of room run #{run}: {topic}\n\nExported by Flowroom after Main accepted the run.'], clone)
+        _run(['git', 'push', '--quiet', '--force-with-lease', '-u', 'origin', branch], clone)
+        _record(db_path, run, 'publishing', folder=folder)
+        url = _run([gh, 'pr', 'create', '--base', 'main', '--head', branch, '--title', f'결과물: 실행 #{run} {topic}',
+                    '--body', f'Main이 채택한 실행 #{run}의 결과물입니다. `{folder}/README.md`에 명세·작업·판정 기록이 있고, '
+                              f'`{folder}/result/`가 Main 통합본입니다.\n\nFlowroom 호스트가 자동으로 올렸습니다.'], clone)
+    _record(db_path, run, 'publishing', folder=folder, pr_url=url)
     _run([gh, 'pr', 'merge', url, '--merge', '--delete-branch'], clone)
+    return _merged(db_path, run, clone, folder, url)
+
+
+def existing_pr(clone, branch, gh='gh'):
+    """The latest pull request from this results branch, open or merged, as {'url', 'state'}; None if there is none."""
+    found = json.loads(_run([gh, 'pr', 'list', '--head', branch, '--state', 'all', '--json', 'url,state',
+                             '--limit', '10'], clone) or '[]')
+    for state in ('MERGED', 'OPEN'):
+        match = next((pr for pr in found if pr.get('state') == state), None)
+        if match:
+            return match
+    return None
+
+
+def _merged(db_path, run, clone, folder, url):
     _run(['git', 'fetch', '--quiet', 'origin'], clone)
     commit = _run(['git', 'rev-parse', 'origin/main'], clone)
-    _record(db_path, run, 'merged', pr_url=url, merge_commit=commit, error=None)
-    return url
+    _record(db_path, run, 'merged', folder=folder, pr_url=url, merge_commit=commit, error=None)
+    return url or f'{folder} (main에 이미 반영됨)'
 
 
 def export_run_topic(db_path, run):

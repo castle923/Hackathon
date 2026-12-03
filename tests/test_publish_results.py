@@ -72,6 +72,29 @@ class PublishResultsTest(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(db.execute('SELECT state, folder FROM publications').fetchone(), ('merged', f'test/run-{run}'))
 
+    @unittest.skipUnless(os.name == 'nt', 'the gh stand-in is a Windows batch file')
+    def test_a_failed_merge_is_retried_on_the_same_pull_request(self):
+        run = self.accepted_run()
+        # gh stand-in with memory: "pr create" opens #1 (and counts), the first "pr merge" fails, "pr list" shows #1.
+        state = self.root / 'gh-state'
+        state.mkdir()
+        self.gh.write_text('\r\n'.join([
+            '@echo off',
+            f'set "S={state}"',
+            'if "%2"=="create" (echo x>>"%S%\\creates" & echo https://example.invalid/pull/1 & exit /b 0)',
+            'if "%2"=="list" (if exist "%S%\\creates" echo [{"url":"https://example.invalid/pull/1","state":"OPEN"}]) & exit /b 0',
+            'if "%2"=="merge" (if not exist "%S%\\failed" (echo x>"%S%\\failed" & exit /b 1))',
+            'exit /b 0', '']), encoding='ascii')
+        identity = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+        with patch.dict(os.environ, identity):
+            with self.assertRaises(RuntimeError):
+                publish_results.publish(self.db, run, str(self.remote), self.root / 'clone', gh=str(self.gh))
+            self.assertEqual(publish_results.pending_runs(self.db), [run])
+            url = publish_results.publish(self.db, run, str(self.remote), self.root / 'clone', gh=str(self.gh))
+        self.assertEqual(url, 'https://example.invalid/pull/1')
+        self.assertEqual(len((state / 'creates').read_text().split()), 1)  # opened once, merged on the retry
+        self.assertEqual(publish_results.pending_runs(self.db), [])
+
 
 if __name__ == '__main__':
     unittest.main()

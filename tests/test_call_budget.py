@@ -94,5 +94,31 @@ class UsageLimitTest(unittest.TestCase):
         self.assertFalse(runner.notify('x', url='http://insecure.example'))
 
 
+class TransientErrorTest(unittest.TestCase):
+    def fail_with(self, status, body, headers=None):
+        import email.message
+        import io
+        import urllib.error
+        message = email.message.Message()
+        for key, value in (headers or {}).items():
+            message[key] = value
+        error = urllib.error.HTTPError('https://room.example/api/call/next', status, 'x', message, io.BytesIO(body))
+        opener = unittest.mock.Mock()
+        opener.open.side_effect = error
+        with patch.object(bridge, 'build_opener', return_value=opener):
+            with self.assertRaises(bridge.RoomHTTPError) as caught:
+                bridge.request('https://room.example', '/api/call/next', {}, 'token')
+        return caught.exception
+
+    def test_tunnel_404_while_the_host_restarts_is_retried(self):
+        offline = self.fail_with(404, b'<html>ERR_NGROK_3200 endpoint is offline</html>', {'ngrok-error-code': 'ERR_NGROK_3200'})
+        self.assertTrue(runner.is_transient(offline))
+        self.assertTrue(runner.is_transient(self.fail_with(404, b'<html>not found</html>')))
+
+    def test_the_rooms_own_404_is_a_real_error(self):
+        self.assertFalse(runner.is_transient(self.fail_with(404, b'{"error": "not_found"}')))
+        self.assertTrue(runner.is_transient(self.fail_with(503, b'{"error": "busy"}')))
+
+
 if __name__ == '__main__':
     unittest.main()
