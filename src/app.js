@@ -317,16 +317,17 @@ function drawLoop() {
   make("circle", {cx: 340, cy: 150, r: 46, fill: "var(--paper)", stroke: "var(--line)"}, hub);
   make("circle", {class: "hub-ring", cx: 340, cy: 150, r: 53, stroke: "var(--primary)", id: "doc-hub-ring"}, hub);
   make("text", {x: 340, y: 142, "text-anchor": "middle", "font-size": 18, fill: "var(--primary)"}, hub).textContent = "✦";
-  const step = make("text", {x: 340, y: 166, "text-anchor": "middle", "font-size": 12, id: "doc-hub-step"}, hub);
+  const step = make("text", {x: 340, y: 167, "text-anchor": "middle", "font-size": 14, "font-weight": 700, id: "doc-hub-step"}, hub);
   step.textContent = "대기";
   for (const stage of LOOP_STAGES) {
     const x = 340 + Math.cos(stage.angle * Math.PI / 180) * 250, y = 150 + Math.sin(stage.angle * Math.PI / 180) * 112;
-    const g = make("g", {class: "stage", "data-stage": stage.key, style: `--stage:${stage.color}`});
-    make("rect", {x: x - 68, y: y - 21, width: 136, height: 42, rx: 9}, g);
-    make("circle", {cx: x - 54, cy: y - 7, r: 7, fill: stage.color, opacity: .18}, g);
-    make("text", {x: x - 54, y: y - 3, "text-anchor": "middle", "font-size": 10, fill: stage.color}, g).textContent = String(LOOP_STAGES.indexOf(stage) + 1);
-    make("text", {x: x - 42, y: y - 3}, g).textContent = stage.title;
-    make("text", {x: x - 58, y: y + 13, class: "sub"}, g).textContent = stage.sub;
+    const g = make("g", {class: "stage", "data-stage": stage.key});
+    g.style.setProperty("--stage", stage.color);  // CSP blocks inline style attributes; CSSOM is allowed
+    make("rect", {x: x - 80, y: y - 25, width: 160, height: 50, rx: 10}, g);
+    make("circle", {cx: x - 64, cy: y - 8, r: 9, fill: stage.color, opacity: .18}, g);
+    make("text", {x: x - 64, y: y - 3, "text-anchor": "middle", "font-size": 12, fill: stage.color}, g).textContent = String(LOOP_STAGES.indexOf(stage) + 1);
+    make("text", {x: x - 50, y: y - 3}, g).textContent = stage.title;
+    make("text", {x: x - 68, y: y + 16, class: "sub"}, g).textContent = stage.sub;
   }
 }
 function renderDoc(run, events, tasks, activities, live) {
