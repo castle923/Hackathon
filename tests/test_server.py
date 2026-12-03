@@ -242,6 +242,24 @@ class HubTest(unittest.TestCase):
         self.assertEqual((status, result["stage"]), (200, "cancelled"))
         self.assertEqual(self.request("POST", path, {"run_id": run}, local)[:3:2], (409, {"error": "run_closed"}))
 
+    def test_member_can_leave_their_own_seat(self):
+        path = "/api/leave"
+        first = self.pair(1, "빌더")
+        second = self.pair(2, "다른 빌더")
+        bearer, _ = self.bridge(first)
+        local = self.local_headers(**self.admin_cookie(self.admin_code()))
+        self.assertEqual(self.request("POST", path, {})[0], 401)
+        self.assertEqual(self.request("POST", path, {}, {**first, **bearer})[2], {"error": "leave_forbidden"})
+        self.assertEqual(self.request("POST", path, {}, local)[2], {"error": "leave_forbidden"})
+        self.assertEqual(self.request("POST", path, {"seat": 2}, first)[2], {"error": "invalid_leave"})
+        self.assertEqual(self.engine.revoked, [])
+        self.assertEqual(self.request("POST", path, {}, first)[:3:2], (200, {"seat": 1, "status": "revoked"}))
+        self.assertEqual(self.engine.revoked, [1])
+        self.assertEqual(self.request("GET", "/api/session", headers=first)[2], {"authenticated": False})
+        self.assertEqual(self.request("POST", "/api/call/read", {}, bearer, browser=False)[0], 401)
+        self.assertEqual(self.request("POST", path, {}, first)[0], 401)
+        self.assertTrue(self.request("GET", "/api/session", headers=second)[2]["authenticated"])
+
     def test_active_lan_url_is_only_returned_to_a_local_admin(self):
         lan_url = "http://192.168.90.12:7410"
         with patch("team_lan_state.active_lan_url", return_value=lan_url):

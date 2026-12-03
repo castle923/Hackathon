@@ -29,6 +29,9 @@ const errors = {
   invalid_run: "실행을 찾을 수 없습니다. 목록을 새로고침한 뒤 다시 고르세요.",
   run_closed: "이미 끝난 실행입니다. 목록을 새로고침하세요.",
   authentication_required: "이 브라우저의 연결을 다시 확인하세요.",
+  leave_forbidden: "팀원 좌석에서만 나갈 수 있습니다.",
+  invalid_leave: "나가기 요청을 처리할 수 없습니다. 새로고침한 뒤 다시 시도하세요.",
+  seat_revoked_engine_cleanup_failed: "좌석 연결은 끊었지만 작업 정리에 실패했습니다. 호스트에게 알려 주세요.",
   internal_error: "서버에서 요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요.",
 };
 const hashes = /^[a-f0-9]{64}$/;
@@ -701,6 +704,8 @@ function showJoin() {
     byId("profile-panel").open = false;
     byId("profile-name").value = "";
     status("profile-name-status", "");
+    byId("leave-panel").hidden = true;
+    status("leave-status", "");
     startRequest = null;
     clearBridge();
     agyApproval = null;
@@ -931,6 +936,7 @@ function showRoom(session) {
   state.name = session.name;
   state.members = [];
   byId("profile-panel").hidden = state.seat === 0;
+  byId("leave-panel").hidden = state.seat === 0;
   byId("profile-name").value = state.seat ? state.name : "";
   renderMobileConnection(session);
   byId("join-view").hidden = true;
@@ -1163,6 +1169,27 @@ profileNameForm.addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
     profileNameInput.readOnly = false;
+  }
+});
+
+byId("leave-room").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  const seat = state.seat;
+  if (!seat || button.disabled) return;
+  if (!confirm(`${seat}번 좌석에서 나갈까요?\n이 좌석의 CLI 연결이 끊기고, 맡은 작업은 Main이 다른 빌더에게 넘깁니다. 다시 들어오려면 호스트에게 새 초대 코드를 받아야 합니다.`)) return;
+  button.disabled = true;
+  status("leave-status", "나가는 중입니다.", "waiting");
+  try {
+    await api("leave", {});
+    if (state.seat !== seat) return;
+    showJoin();
+    status("join-status", `${seat}번 좌석에서 나갔습니다. 다시 들어오려면 새 초대 코드를 입력하세요.`);
+  } catch (error) {
+    if (state.seat !== seat) return;
+    status("leave-status", error.message, "error");
+    if (error.status === 401) void refresh();
+  } finally {
+    button.disabled = false;
   }
 });
 
