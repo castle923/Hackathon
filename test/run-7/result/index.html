@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>뽀모도로 타이머 · 집중 기록</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="widget">
+    <section class="timer" aria-labelledby="phase-label">
+      <h1 id="phase-label" class="phase">집중</h1>
+      <p id="time" class="time" role="timer" aria-live="off">25:00</p>
+      <p id="cycle" class="cycle">완료한 집중: 0회 (4회마다 긴 휴식)</p>
+      <p id="status" class="sr-only" aria-live="polite"></p>
+
+      <label class="field" for="task">작업 이름 (선택)
+        <input id="task" type="text" maxlength="100" placeholder="예: 보고서 초안 작성" autocomplete="off">
+      </label>
+
+      <div class="controls">
+        <button id="start" type="button" class="primary">시작</button>
+        <button id="reset" type="button">재설정</button>
+        <button id="skip" type="button">건너뛰기</button>
+      </div>
+      <p class="hint">단축키: Space 시작/일시정지 · R 재설정 · S 건너뛰기 (입력칸 밖에서)</p>
+    </section>
+
+    <section class="stats" aria-labelledby="stats-title">
+      <h2 id="stats-title">오늘</h2>
+      <dl>
+        <div><dt>완료 횟수</dt><dd id="today-count">0</dd></div>
+        <div><dt>총 집중 분</dt><dd id="today-minutes">0</dd></div>
+      </dl>
+    </section>
+
+    <section class="records" aria-labelledby="records-title">
+      <h2 id="records-title">최근 기록 (10건)</h2>
+      <ol id="record-list"></ol>
+      <p id="record-empty" class="empty">아직 완료한 집중이 없습니다.</p>
+      <button id="clear" type="button" class="danger">기록 전체 삭제</button>
+    </section>
+
+    <details class="settings">
+      <summary>설정</summary>
+      <form id="settings-form">
+        <fieldset>
+          <legend>시간 단위</legend>
+          <label><input type="radio" name="unit" value="min" checked> 분</label>
+          <label><input type="radio" name="unit" value="sec"> 초 (시험용)</label>
+        </fieldset>
+        <label class="field" for="set-focus">집중 길이
+          <input id="set-focus" name="focus" type="number" min="1" max="600" step="1" required></label>
+        <label class="field" for="set-short">짧은 휴식 길이
+          <input id="set-short" name="short" type="number" min="1" max="600" step="1" required></label>
+        <label class="field" for="set-long">긴 휴식 길이
+          <input id="set-long" name="long" type="number" min="1" max="600" step="1" required></label>
+        <label class="field" for="set-every">긴 휴식 전 집중 횟수
+          <input id="set-every" name="longEvery" type="number" min="1" max="12" step="1" required></label>
+        <div class="controls">
+          <button type="submit" class="primary">저장</button>
+          <button id="defaults" type="button">기본값</button>
+        </div>
+      </form>
+    </details>
+  </main>
+  <script src="timer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
