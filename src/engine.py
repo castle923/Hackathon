@@ -280,6 +280,12 @@ class Engine:
             elif not tasks:
                 action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
                                                                   '같은 주제를 병렬로 구현하게 하세요.' + freeze_note(now)), 'empty'
+            elif not due and not waited and not all(t['status'] == 'done' for t in tasks) and not self._reference_done(db, run, row['round']):
+                action, discriminator = 'reference', f"round-{row['round']}"
+                instruction = ('Builder가 구현하는 동안 하위 에이전트로 같은 명세를 준비하세요: sonnet-coder는 workspace/에 기준 구현을, '
+                               'opus-worker는 완료 기준·심사 기준(A~D)별 시험 항목과 실행 스크립트를 만듭니다. 기준 구현을 실제로 실행해 확인한 뒤 '
+                               "room_post(kind='reference', sentences=[무엇을 만들었고 시험 결과가 어땠는지])로 보고하세요. "
+                               'Builder 결과물이 모두 오면 통합 차례가 옵니다.' + freeze_note(now))
             elif all(t['status'] == 'done' for t in tasks) and self._peer_pending(db, row, now):
                 instruction = 'Builder들이 서로의 결과물을 검토하고 있습니다. 검토와 개선 재제출이 끝나면 통합 차례가 옵니다.'
             elif all(t['status'] == 'done' for t in tasks) or due or waited:
@@ -426,7 +432,7 @@ class Engine:
                 'actor':{'seat':seat, 'role':role, 'provider':provider}, 'context':{'topic':row['topic'], 'stage':stage, 'round':row['round'], 'candidate':row['candidate'], 'prepared_candidate':prepared_candidate, 'base_artifact':row['base_artifact'], 'receipt':receipt, 'references':references, 'own_tasks':own_tasks, 'question':dict(pending) if pending else (dict(answered) if answered and answered['stage'] == stage and answered['round'] == row['round'] else None)}}
 
     def _event(self, db, run, seat, role, provider, kind, body):
-        allowed = {'start': {'topic'}, 'input': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences','round'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'peer_review': {'sentences','refs','task_id','round'}, 'peer_done': {'round'}, 'cancel': set(), 'stop': set()}
+        allowed = {'start': {'topic'}, 'input': {'topic'}, 'proposal': {'sentences','refs'}, 'rebuttal': {'sentences','refs'}, 'spec': {'sentences','refs'}, 'review': {'sentences','refs','artifact','verdict','round'}, 'reply': {'sentences','refs','artifact','round'}, 'delegate': {'task_id','parent_id','title','paths','assignee','provider','reassigned'}, 'revoke': {'seat','task_ids'}, 'claim': {'task_id','expires'}, 'renew': {'task_id','expires'}, 'submit': {'task_id','artifact','sentences'}, 'candidate': {'artifact','evidence','checks_passed','round'}, 'decide': {'artifact','refs','sentences','verdict'}, 'test_report': {'artifact','evidence','passed','sentences','round'}, 'docs_publish': {'artifact','path','docs_sha256'}, 'ask': {'question_id'}, 'answer': {'question_id'}, 'revise': {'task_ids'}, 'peer_review': {'sentences','refs','task_id','round'}, 'reference': {'sentences','refs','round'}, 'peer_done': {'round'}, 'cancel': set(), 'stop': set()}
         payload = {k: v for k, v in body.items() if k in allowed.get(kind, set())}
         canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         if len(canonical.encode()) > 24000:
@@ -541,6 +547,10 @@ class Engine:
             elif kind == 'spec':
                 if not coordinator or row['stage'] != 'spec':
                     raise PermissionError('main 좌석만 종합안을 작성합니다.')
+            elif kind == 'reference':
+                if not direct or not coordinator or row['stage'] != 'work' or self._reference_done(db, run, row['round']):
+                    raise PermissionError('구현 단계의 Main이 라운드마다 한 번 기준 구현을 보고합니다.')
+                data = {**data, 'round': row['round']}
             elif kind == 'peer_review':
                 job = self._peer_job(db, row, seat, provider) if role == 'builder' else None
                 if not direct or job is None or data.get('task_id') != job['target']:
@@ -810,6 +820,11 @@ class Engine:
             for run, ids in orphaned.items():
                 self._event(db, run, 0, 'host', 'local', 'revoke', {'seat': seat, 'task_ids': sorted(ids)})
             db.commit()
+
+    @staticmethod
+    def _reference_done(db, run, round_):
+        return any(json.loads(body).get('round') == round_ for (body,) in
+                   db.execute("SELECT body FROM events WHERE run_id=? AND kind='reference'", (run,)))
 
     @staticmethod
     def _peer_plan(db, run):
