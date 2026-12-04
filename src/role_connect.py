@@ -58,6 +58,17 @@ BUILDER_GUIDE = """# Flowroom Builder 지침
 7. 프로세스는 내가 띄운 것만 그 PID로 끈다. `taskkill /IM python.exe`, `taskkill /F /IM node.exe`, `Stop-Process -Name`,
    `pkill`·`killall`처럼 프로그램 이름으로 끄지 않는다. 이 PC의 러너와 방 브리지도 Python이라 함께 꺼져 Builder가 멈춘다.
    시험용 서버는 띄울 때 PID를 기록하거나(`Start-Process -PassThru`의 Id, `$!`) 쓰지 않는 포트를 골라 쓰고, 끝나면 그 PID만 끈다.
+8. 화면이 있는 작업은 기능을 만든 뒤 반드시 아래 화면 디자인 기준으로 화면을 다듬고 제출한다. 명세의 `[디자인]` 문장을 따른다.
+
+## 화면 디자인 기준 (웹 화면이 있는 결과물)
+- 기본 브라우저 스타일이나 흰 바탕에 버튼 몇 개 같은 골격 화면으로 끝내지 않는다. 기능을 만든 뒤 반드시 화면을 다듬는 단계를 거친다.
+- 주제와 사용자에 맞는 시각 방향을 하나 정하고(예: 어르신 대상이면 큰 글자·높은 대비·따뜻한 색), 색(주색·보조색·배경·상태색),
+  글꼴 크기 단계, 간격 단위를 CSS 변수로 정해 일관되게 쓴다.
+- 첫 화면에서 서비스가 무엇을 하는지 바로 보이게 한다(제목·한 줄 설명·핵심 행동 버튼, 예시 데이터로 채운 결과 화면).
+- 카드·표·목록으로 정보 위계를 만들고, 빈 상태·불러오는 중·오류 상태 화면도 만든다.
+- 데스크톱과 모바일 폭(약 375px) 모두에서 깨지지 않게 하고, 접근성(대비 4.5:1, 키보드 조작, label)은 지킨다.
+- 오프라인에서도 같은 모양이어야 하므로 외부 CDN·웹폰트에 기대지 않고 시스템 글꼴 스택을 쓴다.
+- `frontend-design` 스킬을 쓸 수 있으면 화면 작업에 쓴다(하위 에이전트에게 화면을 맡겨도 된다).
 
 ## 해커톤 심사 기준 (A + B + C) × D
 - A. 기획 의도대로 작동: 핵심 기능이 실제로 동작해야 한다. 실행 방법과 실제 실행 결과를 남긴다.
@@ -262,7 +273,7 @@ def cli_argv(client, executable, role, config_path, entry, role_dir, full_access
         # Headless runs cannot answer permission prompts: allow edits inside the role folder and, for testers, Python.
         local = ['Bash(python:*)', 'Bash(py:*)'] if role == 'tester' else []
         if role == 'builder':
-            local += ['Agent', 'WebSearch', 'WebFetch']  # parallel sub-agents and web search
+            local += ['Agent', 'Skill', 'WebSearch', 'WebFetch']  # parallel sub-agents, skills (frontend-design) and web search
         model = ['--model', BUILDER_MODEL] if role == 'builder' else []
         mode = 'bypassPermissions' if full_access else 'acceptEdits'
         return [str(executable), '-p', *model, '--strict-mcp-config', '--mcp-config', str(config_path), '--permission-mode', mode,
