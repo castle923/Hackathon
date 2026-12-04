@@ -76,8 +76,11 @@ def pair_main(client):
     auth = Auth(DB)
     with auth.transaction() as conn:
         code = auth.main_code(conn, client)['code']
-    result = subprocess.run([sys.executable, '-I', '-B', str(ROOT / 'bridge.py'), 'pair', '--url', LOCAL_URL, '--profile', MAIN_PROFILE],
-                            input=code + '\n', text=True, capture_output=True, timeout=60)
+    # -I drops the UTF-8 mode the host runs in, so ask for it again: otherwise the bridge's Korean messages come out in
+    # the console code page (cp949) and fail to decode here, losing the very error text this function reports.
+    result = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(ROOT / 'bridge.py'), 'pair', '--url', LOCAL_URL,
+                             '--profile', MAIN_PROFILE],
+                            input=code + '\n', text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=60)
     if result.returncode != 0:
         raise RuntimeError('Main 연결에 실패했습니다: ' + result.stderr.strip())
 
