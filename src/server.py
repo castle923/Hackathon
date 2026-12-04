@@ -352,6 +352,17 @@ class Handler(BaseHTTPRequestHandler):
                     raise AuthError(str(error), 404) from error
             self.send_data(200, payload, "application/zip")
             return
+        submission = re.fullmatch(r"/api/submissions/([1-9][0-9]{0,12})/([1-9][0-9]{0,12})\.zip", path)
+        if submission:
+            with self.server.auth.transaction() as conn:
+                if not self.browser_actor(conn):
+                    raise AuthError("authentication_required", 401)
+            try:
+                payload = self.server.artifacts.submission_zip(int(submission[1]), int(submission[2]))
+            except ValueError as error:
+                raise AuthError(str(error), 404) from error
+            self.send_data(200, payload, "application/zip")
+            return
         if path == "/api/session":
             with self.server.auth.transaction() as conn:
                 actor = self.browser_actor(conn)

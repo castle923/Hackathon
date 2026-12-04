@@ -263,12 +263,26 @@ class Artifacts:
         return files
 
     def release_zip(self, run, digest):
-        files = self.release_files(run, digest)
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for path, source in sorted(files.items()):
-                archive.writestr(safe_path(path), source.encode("utf-8"))
-        return output.getvalue()
+        return zip_files(self.release_files(run, digest))
+
+    def submission_zip(self, run, task_id):
+        """A builder task's last submission, while the run is still going, so the team can check work in the middle."""
+        with closing(self.connect()) as db:
+            task = db.execute("SELECT artifact FROM tasks WHERE run_id=? AND id=?", (run, task_id)).fetchone()
+            if not task or not task["artifact"]:
+                raise ValueError("이 작업의 제출본이 없습니다.")
+            files = self.snapshot(db, run, task["artifact"], task_id)
+        if encode_files(files)[0] != task["artifact"]:
+            raise RuntimeError("제출본의 내용과 해시가 일치하지 않습니다.")
+        return zip_files(files)
+
+
+def zip_files(files):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for path, source in sorted(files.items()):
+            archive.writestr(safe_path(path), source.encode("utf-8"))
+    return output.getvalue()
 
 
 def export_files(files, folder):

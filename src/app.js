@@ -2078,6 +2078,13 @@ function renderTasks(tasks) {
       item.append(element("strong", `#${task.id} ${task.title}`),
         element("small", `${task.assignee}번 좌석 · ${providerNames[task.provider] ?? task.provider} 빌더 · ${label}${parent}`));
       if (task.paths?.length) item.append(element("small", task.paths.join(", ")));
+      // The builder's last submission can be checked in the middle of a run; a reopened task keeps its earlier one.
+      if (task.artifact && state.run) {
+        const download = element("a", task.status === "done" ? "제출본 받기 (.zip)" : "이전 제출본 받기 (.zip)", "download");
+        download.href = `/api/submissions/${state.run}/${task.id}.zip`;
+        download.download = `room-${state.run}-task${task.id}-seat${task.assignee}.zip`;
+        item.append(download);
+      }
       const children = tasks.filter((child) => child.parent_id === task.id);
       if (children.length) {
         const nested = element("ul", undefined, "task-children");
