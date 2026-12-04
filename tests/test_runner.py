@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -297,6 +298,26 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'claimed','expires':time.time()-1}]},11,True), (True,True))
         self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'pending'}]},11,True), (True,True))
         self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'done'}]},11,True), (False,True))
+        # Before this turn claims it, a lapsed lease is just claimable again, not lost (it must not mark the turn obsolete).
+        self.assertEqual(runner.task_status({'tasks':[{'id':11,'status':'claimed','expires':time.time()-1}]},11,False), (False,False))
+
+    def test_turn_after_own_lease_lapsed_reclaims_instead_of_being_skipped(self):
+        # 2026-12-04 run #2: a builder turn hit the 15-minute timeout after its last renew, the lease lapsed, and the next
+        # turn ("claim task 4 again") was marked obsolete on its pre-check and skipped on every later poll.
+        lapsed = {'id': 11, 'status': 'claimed', 'expires': time.time() - 300}
+        def request(url, endpoint, data, token):
+            if endpoint.endswith('/read'):
+                return {'runs': [{'id': 7, 'stage': 'work'}], 'tasks': [lapsed]}
+            return self.request(url, endpoint, data, token)
+        work = runner.Runner('seat1', 7, [MOCK_PYTHON, '-B', '-c', 'import sys; sys.stdin.read()'],
+                             str(self.root), poll=1, timeout=10, request=request)
+        work.next = lambda: {'run_id': 7, 'active': True, 'runnable': True, 'action_key': 'reclaim', 'instruction': '작업', 'task_id': 11}
+        with patch.object(work, 'call', side_effect=lambda action, data: request('', f'/api/call/{action}', data, '')):
+            try:
+                work.execute(work.next())
+            except Exception:
+                pass
+        self.assertNotEqual(work.state['reclaim']['phase'], 'obsolete')
 
     def test_zero_exit_without_progress_reports_error_and_no_automatic_retry(self):
         work = self.make('pass')

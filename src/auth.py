@@ -271,7 +271,12 @@ class Auth:
         return {**actor, "name": name}
 
     def members(self, conn):
-        return [dict(row) for row in conn.execute("SELECT seat,name FROM seats WHERE active=1 ORDER BY seat")]
+        """Seats taken in the browser. `builder` says whether the seat also paired a Builder CLI (a live bridge session):
+        a seat that only joined in the browser gets no work, so the dashboard must not count it as a Builder."""
+        now = self.clock()
+        return [{**dict(row), "builder": bool(row["builder"])} for row in conn.execute(
+            "SELECT p.seat, p.name, EXISTS(SELECT 1 FROM sessions s WHERE s.seat=p.seat AND s.kind='bridge' "
+            "AND s.role='builder' AND s.expires>?) AS builder FROM seats p WHERE p.active=1 ORDER BY p.seat", (now,))]
 
     def bridge_code(self, conn, actor, data):
         role = required_text(data.get("role"), "role", 16)

@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, redirect_stderr, redirect_stdout
@@ -664,6 +665,18 @@ class HubTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertIsNone(options["fixed_seat"])
 
+    def test_only_seats_with_a_paired_builder_cli_count_as_builders(self):
+        # 2026-12-04: four seats joined in the browser but only two paired a Builder CLI; the dashboard showed four.
+        self.hub.engine = Engine(self.db)
+        builder, planner_only, browser_only = self.pair(1, "빌더"), self.pair(2, "플래너만"), self.pair(3, "입장만")
+        self.bridge(builder, "builder", "claude")
+        self.bridge(planner_only, "planner", "gemini")
+        flags = lambda: {m["seat"]: m["builder"] for m in self.request("POST", "/api/call/read", {}, browser_only)[2]["members"]}
+        self.assertEqual(flags(), {1: True, 2: False, 3: False})
+        with closing(sqlite3.connect(self.db.with_name(self.db.name + ".auth.sqlite3"))) as db, db:
+            db.execute("UPDATE sessions SET expires=? WHERE seat=1 AND kind='bridge'", (time.time() - 1,))
+        self.assertEqual(flags(), {1: False, 2: False, 3: False})  # an expired CLI session no longer counts
+
     def test_profile_rename_and_members_require_current_session(self):
         self.hub.engine = Engine(self.db)
         host = self.local_headers(**self.admin_cookie(self.hub.auth.admin_code()))
@@ -680,7 +693,7 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/profile-name", update, bridge)[0], 403)
         self.assertEqual(self.request("POST", "/api/profile-name", {"name": "\n"}, first)[0], 400)
         self.assertEqual(self.request("POST", "/api/profile-name", update, first)[0], 200)
-        expected = [{"seat": 1, "name": "수정한 팀원"}, {"seat": 2, "name": "둘째 팀원"}]
+        expected = [{"seat": 1, "name": "수정한 팀원", "builder": True}, {"seat": 2, "name": "둘째 팀원", "builder": False}]
         for cookie in (first, other, host):
             status, _, read = self.request("POST", "/api/call/read", {}, cookie)
             self.assertEqual((status, read["members"]), (200, expected))
