@@ -254,15 +254,40 @@ function layoutSeats(present) {
   presentKey = key;
   seatsPortrait = portrait;
   mapCanvas.dataset.seatCount = String(present.length);
+  const width = mapCanvas.clientWidth, height = mapCanvas.clientHeight;
+  const frame = mapCanvas.getBoundingClientRect();
+  // What a node really draws: its star and name box can be wider than the button itself.
+  const drawn = (node) => {
+    const rects = [node, node.querySelector(".node-copy"), node.querySelector(".agent-model")].filter(Boolean).map((part) => part.getBoundingClientRect());
+    const box = { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)), top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)) };
+    const own = rects[0];
+    return { ...box, w: box.right - box.left, h: box.bottom - box.top, dx: (box.left + box.right - own.left - own.right) / 2, dy: (box.top + box.bottom - own.top - own.bottom) / 2 };
+  };
+  const main = drawn(mapNode("main"));
   present.forEach((seat, index) => {
     const angle = (-135 + index * 360 / present.length) * Math.PI / 180;
     const node = mapNode(String(seat));
-    node.style.left = `${50 + Math.cos(angle) * 41}%`;
-    // Keep the whole star and its label inside the canvas; a seat straight below Main was cut off at the bottom edge.
-    const height = mapCanvas.clientHeight;
-    const edge = height ? Math.min(45, (node.offsetHeight / 2 + 14) / height * 100) : 0;
-    const top = 50 + Math.sin(angle) * (portrait ? 46 : 37);
-    node.style.top = `${Math.min(100 - edge, Math.max(edge, top))}%`;
+    let left = 50 + Math.cos(angle) * 41;
+    let top = 50 + Math.sin(angle) * (portrait ? 46 : 37);
+    if (width && height) {
+      const own = drawn(node);
+      // Keep the whole star and its label inside the canvas; a seat straight below Main was cut off at the bottom edge.
+      const clamp = () => {
+        left = Math.min(100 - (own.w / 2 + 6 + own.dx) / width * 100, Math.max((own.w / 2 + 6 - own.dx) / width * 100, left));
+        top = Math.min(100 - (own.h / 2 + 14 + own.dy) / height * 100, Math.max((own.h / 2 + 14 - own.dy) / height * 100, top));
+      };
+      clamp();
+      // A seat beside Main on a narrow map lands on Main's name box: move it straight up or down until the boxes clear.
+      const x = left / 100 * width + own.dx + frame.left, y = top / 100 * height + own.dy + frame.top;
+      if (x + own.w / 2 > main.left - 6 && x - own.w / 2 < main.right + 6 && y + own.h / 2 > main.top - 6 && y - own.h / 2 < main.bottom + 6) {
+        const below = Math.sin(angle) >= 0;
+        const centre = below ? main.bottom + 6 + own.h / 2 : main.top - 6 - own.h / 2;
+        top = (centre - own.dy - frame.top) / height * 100;
+        clamp();
+      }
+    }
+    node.style.left = `${left}%`;
+    node.style.top = `${top}%`;
   });
   for (const seat of SEATS) {
     const on = present.includes(seat);

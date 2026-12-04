@@ -1386,6 +1386,16 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 /* The status may take two lines, but only breaks between words so "실행 종료" is never cut short. */
 .map-canvas[data-seat-count] .seat-node .node-copy small { word-break: keep-all; overflow-wrap: normal; }
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) .seat-node .node-copy { font-size: .86em; }
+/* Five or more seats crowd Main: shrink every star, the planet and their name boxes together so none overlap. */
+.map-canvas:is([data-seat-count="5"], [data-seat-count="6"], [data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) {
+  & .seat-node { width: clamp(84px, 17cqw, 150px); }
+  & [data-map-node="main"] { width: clamp(100px, 21cqw, 180px); }
+  & .node-copy { padding: 2px 9px 3px; }
+  & .node-copy strong { font-size: .8rem; }
+  & [data-map-node="main"] .node-copy strong { font-size: .88rem; }
+  & .node-member { font-size: .66rem; }
+  & .node-copy [data-node-status] { font-size: .64rem; }
+}
 
 /* Host panel: the two addresses members use, side by side with a copy button each. */
 .team-addresses, .team-invite { display: grid; gap: 6px; margin-bottom: 12px; }
