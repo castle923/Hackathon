@@ -1163,8 +1163,11 @@ function memberName(seat) {
 
 // A seat counts as a Builder only once its CLI paired (the server flags a live builder bridge session).
 // Joining in the browser alone gets no work from Main, so such a seat is shown as "입장만 함".
+// A host server older than this page sends no `builder` flag at all (the page is read from disk on every request,
+// the server only on restart): then every joined seat counts, as before, instead of all of them reading as 0.
 function seatHasBuilder(seat) {
-  return Boolean(state.members.find((member) => member.seat === seat)?.builder);
+  const member = state.members.find((m) => m.seat === seat);
+  return Boolean(member && (member.builder ?? true));
 }
 
 // Runners report on every open run each poll, so a seat whose runners went quiet on all of them has left the room,
