@@ -84,7 +84,7 @@ class LanMcpTest(unittest.TestCase):
                         state = await session.call_tool("room_read", {"data": {"run_id": run}})
                         self.assertFalse(state.is_error, str(state.content))
                         self.assertEqual(state.structured_content["runs"][0]["topic"], "LAN MCP smoke")
-                        self.assertEqual(state.structured_content["members"], [{"seat": 1, "name": "MCP test"}])
+                        self.assertEqual(state.structured_content["members"], [{"seat": 1, "name": "MCP test", "builder": False}])
                         denied = await session.call_tool("room_claim", {"data": {
                             "run_id": run, "request_id": "unauthorized-claim", "task_id": 1,
                         }})

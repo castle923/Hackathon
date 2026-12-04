@@ -402,9 +402,10 @@ function renderDoc(run, events, tasks, activities, live) {
   const hubStep = byId("doc-hub-step");
   if (hubStep) hubStep.textContent = current ? `step ${String(stage + 1).padStart(2, "0")} · R${run?.round ?? 1}` : "대기";
   status("doc-loop-caption", !live ? "공개 예시 · 루프가 어떻게 도는지 살펴보세요" : run ? `실행 #${run.id} · ${current?.title ?? "종료됨"}` : "실행 대기");
-  const connected = live ? SEATS.filter((seat) => seat === state.seat || (memberName(seat) && !seatLeft(seat))).length : 4;
+  const connected = live ? SEATS.filter((seat) => seatHasBuilder(seat) && !seatLeft(seat)).length : 4;
+  const joinedOnly = live ? SEATS.filter((seat) => memberName(seat) && !seatHasBuilder(seat)).length : 0;
   const models = {main: mainBusy ? "작업 중" : run ? "차례 대기" : "대기",
-    build: `연결 ${connected} / ${SEATS.length}${live && run ? ` · 제출 ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : ""}`,
+    build: `연결 ${connected} / ${SEATS.length}${joinedOnly ? ` · 입장만 ${joinedOnly}` : ""}${live && run ? ` · 제출 ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : ""}`,
     deep: mainBusy && [1, 2, 4].includes(stage) ? "기준 구현·시험 중" : "대기"};
   for (const card of document.querySelectorAll(".doc-model")) {
     card.querySelector("[data-model-state]").textContent = models[card.dataset.model];
@@ -1160,6 +1161,12 @@ function memberName(seat) {
   return seat === state.seat && seat > 0 ? state.name : state.members.find(member => member.seat === seat)?.name ?? "";
 }
 
+// A seat counts as a Builder only once its CLI paired (the server flags a live builder bridge session).
+// Joining in the browser alone gets no work from Main, so such a seat is shown as "입장만 함".
+function seatHasBuilder(seat) {
+  return Boolean(state.members.find((member) => member.seat === seat)?.builder);
+}
+
 // Runners report on every open run each poll, so a seat whose runners went quiet on all of them has left the room,
 // even before the host takes the seat back. With no open run there is nothing to tell, so the seat still counts.
 const RUNNER_QUIET_MS = 90000;
@@ -1705,7 +1712,8 @@ function renderRoom() {
       const member = memberName(seat);
       const label = member ? `${seatLabel(seat)} · ${member}` : seatLabel(seat);
       labels.append(element("strong", own ? `${label} (내 좌석)` : label),
-        element("small", own ? "이 브라우저 연결됨" : !active ? "선택한 실행 없음" : seen.has(seat) ? "이 실행에 Gemini 메인 기록 있음" : "이 실행에 Gemini 메인 기록 없음"));
+        element("small", own ? "이 브라우저 연결됨" : !active ? "선택한 실행 없음" : seen.has(seat) ? "이 실행에 Gemini 메인 기록 있음" : "이 실행에 Gemini 메인 기록 없음"),
+        element("small", seatHasBuilder(seat) ? "Builder CLI 연결됨" : "Builder 미연결 · 브라우저만 입장"));
       item.append(token, labels);
       for (const runner of runners.filter(r => r.seat === seat)) {
         const label = runner.ended ? "종료" : runner.delayed ? "응답 지연" : ({idle:"대기",running:"실행 중",stopping:"종료 중",error:"오류",limited:"사용량 한도"})[runner.state];
@@ -1833,6 +1841,9 @@ function renderAgentMap(live) {
       motion = mainReport?.state ?? (mainRunning ? "working" : "waiting");
       nodeState = mainReport || mainRunning ? "active" : "idle";
       label = mainReport ? `${motionLabels[motion]} · Main 보고` : mainRunning ? "작업 중 · Main 러너 실행" : mainEvents.length ? "조정 기록 있음" : "분배 대기";
+    } else if (node !== "main" && !seatHasBuilder(Number(node)) && !data.lease && !data.reported) {
+      motion = "unknown";
+      label = "Builder 미연결 · 입장만 함";
     } else if (run && !data.lease && seatLeft(Number(node))) {
       motion = "unknown";
       label = "연결 끊김 · 러너 응답 없음";
