@@ -1382,7 +1382,9 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 @media (max-width: 760px) { .doc-models, .doc-panels { grid-template-columns: 1fr; } }
 
 /* Many seats: keep each seat label on one line instead of breaking words. */
-.map-canvas[data-seat-count] .seat-node .node-copy :is(strong, small, .node-member) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.map-canvas[data-seat-count] .seat-node .node-copy :is(strong, .node-member) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* The status may take two lines, but only breaks between words so "실행 종료" is never cut short. */
+.map-canvas[data-seat-count] .seat-node .node-copy small { word-break: keep-all; overflow-wrap: normal; }
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) .seat-node .node-copy { font-size: .86em; }
 
 /* Host panel: the two addresses members use, side by side with a copy button each. */

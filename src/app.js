@@ -258,7 +258,11 @@ function layoutSeats(present) {
     const angle = (-135 + index * 360 / present.length) * Math.PI / 180;
     const node = mapNode(String(seat));
     node.style.left = `${50 + Math.cos(angle) * 41}%`;
-    node.style.top = `${50 + Math.sin(angle) * (portrait ? 46 : 37)}%`;
+    // Keep the whole star and its label inside the canvas; a seat straight below Main was cut off at the bottom edge.
+    const height = mapCanvas.clientHeight;
+    const edge = height ? Math.min(45, (node.offsetHeight / 2 + 14) / height * 100) : 0;
+    const top = 50 + Math.sin(angle) * (portrait ? 46 : 37);
+    node.style.top = `${Math.min(100 - edge, Math.max(edge, top))}%`;
   });
   for (const seat of SEATS) {
     const on = present.includes(seat);
