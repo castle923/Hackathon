@@ -2066,7 +2066,8 @@ byId("map-provider")?.addEventListener("change", () => renderAgentMap(state.seat
 
 function renderTasks(tasks) {
   const expired = tasks.filter((task) => task.status === "claimed" && task.expires * 1000 <= Date.now()).map((task) => task.id);
-  renderChanged("tasks", [tasks, expired], () => {
+  const run = state.runs.find((r) => r.id === state.run);
+  renderChanged("tasks", [tasks, expired, run?.candidate ?? null, run?.stage ?? null], () => {
     if (!tasks.length) return empty("배정된 작업 없음");
     const list = element("ul", undefined, "detail-list");
     const makeTask = (task) => {
@@ -2078,6 +2079,13 @@ function renderTasks(tasks) {
       item.append(element("strong", `#${task.id} ${task.title}`),
         element("small", `${task.assignee}번 좌석 · ${providerNames[task.provider] ?? task.provider} 빌더 · ${label}${parent}`));
       if (task.paths?.length) item.append(element("small", task.paths.join(", ")));
+      // The builder's last submission can be checked in the middle of a run; a reopened task keeps its earlier one.
+      if (task.artifact && state.run) {
+        const download = element("a", task.status === "done" ? "제출본 받기 (.zip)" : "이전 제출본 받기 (.zip)", "download");
+        download.href = `/api/submissions/${state.run}/${task.id}.zip`;
+        download.download = `room-${state.run}-task${task.id}-seat${task.assignee}.zip`;
+        item.append(download);
+      }
       const children = tasks.filter((child) => child.parent_id === task.id);
       if (children.length) {
         const nested = element("ul", undefined, "task-children");
@@ -2089,7 +2097,15 @@ function renderTasks(tasks) {
     for (const task of tasks.filter((task) => !task.parent_id || !tasks.some((parent) => parent.id === task.parent_id))) {
       list.append(makeTask(task));
     }
-    return list;
+    // Each builder builds the whole spec on its own, so there is one submission per builder; the single merged
+    // project is Main's candidate, downloaded from the result panel.
+    if (!tasks.some((task) => task.artifact)) return list;
+    const merged = run?.stage === "accepted" ? "채택된 통합본은 결과 칸의 ‘채택한 소스 받기’에서 받을 수 있습니다."
+      : run?.candidate ? "하나로 합친 통합본은 결과 칸의 ‘마지막 후보 받기’에서 받을 수 있습니다."
+      : "하나로 합친 통합본은 Main이 제출본을 비교·통합해 후보를 내면 결과 칸에서 받을 수 있습니다.";
+    const wrap = document.createDocumentFragment();
+    wrap.append(element("p", `제출본은 Builder마다 같은 명세를 따로 구현한 결과입니다. ${merged}`, "muted task-merge-note"), list);
+    return wrap;
   });
 }
 

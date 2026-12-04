@@ -512,6 +512,32 @@ class HubTest(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/call/post", {}, members[0])[0], 403)
         self.assertEqual(self.request("GET", release, headers=members[0])[0], 200)
 
+    def test_member_downloads_a_builder_submission_while_the_run_goes_on(self):
+        self.hub.engine = Engine(self.db)
+        self.hub.artifacts = Artifacts(self.db)
+        engine, artifacts = self.hub.engine, self.hub.artifacts
+        main, builder = (0, "main", "claude"), (1, "builder", "claude")
+        ids = iter(range(1, 100))
+        call = lambda actor, action, guard=False, **data: engine.call(*actor, action, {"request_id": f"mid-{next(ids)}", **data},
+                                                                      guard=artifacts.guard if guard else None)
+        run = call((1, "planner", "gemini"), "start", topic="중간 점검", mode="direct")["run_id"]
+        call(main, "post", run_id=run, kind="spec", sentences=["목표: 중간 점검."], refs=[])
+        done = call(main, "delegate", run_id=run, title="구현", paths=["builder-1/app.js"], assignee=1, provider="claude")["task_id"]
+        waiting = call(main, "delegate", run_id=run, title="다른 구현", paths=["builder-2/app.js"], assignee=2, provider="claude")["task_id"]
+        lease = call(builder, "claim", run_id=run, task_id=done)["lease"]
+        put = artifacts.call(1, "builder", "claude", "artifact_put", {"run_id": run, "task_id": done, "lease": lease, "files": {"builder-1/app.js": "중간 v1"}})
+        call(builder, "submit", guard=True, run_id=run, task_id=done, lease=lease, artifact=put["artifact"], sentences=["확인했습니다."])
+
+        member = self.pair(3, "보는 팀원")
+        path = f"/api/submissions/{run}/{done}.zip"
+        self.assertEqual(self.request("GET", path)[0], 401)
+        status, _, zipped = self.request("GET", path, headers=member)
+        self.assertEqual(status, 200)
+        with ZipFile(BytesIO(zipped)) as archive:
+            self.assertEqual(archive.read("builder-1/app.js").decode(), "중간 v1")
+        self.assertEqual(self.request("GET", f"/api/submissions/{run}/{waiting}.zip", headers=member)[0], 404)  # not submitted yet
+        self.assertEqual(self.request("GET", f"/api/submissions/{run}/999.zip", headers=member)[0], 404)
+
     def test_question_requires_paired_agent_and_local_host_answer(self):
         self.hub.engine = Engine(self.db)
         self.hub.artifacts = Artifacts(self.db)
