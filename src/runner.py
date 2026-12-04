@@ -127,7 +127,10 @@ def task_status(snapshot, task_id, seen_claim):
     if status == 'claimed':
         expires = task.get('expires')
         if not isinstance(expires, (int, float)) or isinstance(expires, bool) or expires <= time.time():
-            return True, True
+            # A lapsed lease is lost only once this turn held it. Before that it is claimable again, like a pending
+            # task: the server's next action for it is "claim", so calling it lost would mark the turn obsolete and the
+            # runner would skip that same action forever (2026-12-04, run #2 task 4 after a 15-minute timeout).
+            return seen_claim, seen_claim
         return False, True
     if status == 'done':
         return False, seen_claim
