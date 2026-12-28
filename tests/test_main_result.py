@@ -1,10 +1,12 @@
 import itertools
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 from artifacts import Artifacts
+import engine
 from engine import Engine
 
 ONE = ['확인했습니다.']
@@ -58,16 +60,16 @@ class MainSingleResultTest(unittest.TestCase):
         self.assertEqual(self.artifacts.release_files(self.rid, digest), project)
 
 
-    def test_latest_candidate_can_be_taken_before_acceptance_and_after_the_deadline(self):
+    def test_latest_candidate_can_be_taken_before_acceptance_once_main_stops_waiting(self):
         tasks = [(seat, self.call(MAIN, 'delegate', title='같은 주제', paths=[f'builder-{seat}/app.py'], assignee=seat,
                                   provider='claude')['task_id']) for seat in (1, 2)]
-        self.build(tasks[:1], 'v1')  # builder 2 is still working when the deadline comes
+        self.build(tasks[:1], 'v1')  # builder 2 is still working when the wait runs out
         with self.assertRaises(RuntimeError):
             self.put(MAIN, 'main_put', files={'app.py': 'early'})
         project = {'app.py': 'print("best so far")\n'}
         with self.assertRaises(ValueError):
             self.artifacts.release_files(self.rid, 'f' * 64)
-        with patch('engine.DECIDE_BY', '00:00'):
+        with patch('engine.time.time', return_value=time.time() + engine.BUILDER_WAIT_SECONDS + 1):
             digest = self.put(MAIN, 'main_put', files=project)['artifact']
             self.call(MAIN, 'candidate', guard=True, artifact=digest)
         # Not accepted yet, but the team can already download the integrated candidate to submit.

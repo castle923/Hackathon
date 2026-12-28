@@ -95,7 +95,7 @@ class RoleConnectTest(unittest.TestCase):
         self.assertTrue(role_connect.full_access_consent(folder, False, ask=lambda prompt: 'no'))  # kept once given
         _, entry = role_connect.prepare_role_dir(self.root / 'b', 'claude', self.python, 'p', 'builder')
         self.assertEqual(entry['args'][-2:], ['--max-calls', str(role_connect.MAX_CALLS)])
-        self.assertIn('심사 기준', (self.root / 'b' / 'AGENTS.md').read_text(encoding='utf-8'))
+        self.assertNotIn('심사', (self.root / 'b' / 'AGENTS.md').read_text(encoding='utf-8'))
         # The runner and room bridge on this laptop are python too, so agents must never kill python by name.
         for name in ('CLAUDE.md', 'AGENTS.md'):
             self.assertIn('taskkill /IM python.exe', (self.root / 'b' / name).read_text(encoding='utf-8'))
