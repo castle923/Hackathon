@@ -18,14 +18,12 @@ class HostStartTest(unittest.TestCase):
     def write(self, **values):
         self.settings.write_text(json.dumps({'ip': '8.8.8.8', 'public_port': 443, 'local_port': 443, **values}), encoding='utf-8')
 
-    def test_event_date_is_passed_to_the_room_and_checked(self):
+    def test_event_date_from_older_shortcuts_is_accepted_and_ignored(self):
         with patch.dict(host_start.os.environ, {}, clear=False), patch.object(host_start, 'run') as run:
             host_start.os.environ.pop('FLOWROOM_EVENT_DATE', None)
             self.assertEqual(host_start.main(['--event-date', '2026-12-06']), 0)
-            self.assertEqual(host_start.os.environ['FLOWROOM_EVENT_DATE'], '2026-12-06')
+            self.assertNotIn('FLOWROOM_EVENT_DATE', host_start.os.environ)
             run.assert_called_once()
-            with self.assertRaises(SystemExit), patch('sys.stderr'):
-                host_start.main(['--event-date', '12/06'])
 
     def test_saved_share_needs_the_hosts_earlier_consent(self):
         with patch.object(ip_share, 'SETTINGS', self.settings):
@@ -65,7 +63,7 @@ class HostStartTest(unittest.TestCase):
         fallback = json.loads(main.argv[main.argv.index('--fallback-argv-json') + 1])
         self.assertEqual(fallback[fallback.index('--model') + 1], host_start.MAIN_FALLBACK_MODEL)
         instructions = (Path(self.tmp.name) / 'CLAUDE.md').read_text(encoding='utf-8')
-        self.assertIn('심사 기준', instructions)
+        self.assertNotIn('심사', instructions)
         # Killing python.exe by name would take down this host's own room server, runner and bridge.
         self.assertIn('taskkill /IM python.exe', instructions)
         for name, (model, _) in host_start.SUB_AGENTS.items():

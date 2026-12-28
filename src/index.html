@@ -6,6 +6,8 @@
   <link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
 </head>
 <body>
+  <canvas id="space" class="space" aria-hidden="true"></canvas>
+    <svg class="star-chart page-chart" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="-565 -232 1134 512"><use href="#star-chart" x="-565" y="-232" width="1134" height="512"></use></svg>
   <svg class="symbol-library" aria-hidden="true" width="0" height="0" focusable="false">
     <defs>
     <symbol id="ic-flow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5z M3 11l9 5 9-5 M3 15l9 5 9-5"/></symbol>
@@ -18,15 +20,22 @@
     <symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 13.5A8.8 8.8 0 0 1 10.5 3a9 9 0 1 0 10 10.5Z"/></symbol>
     <symbol id="ic-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m8 4 12 8-12 8z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="ic-feed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+    <symbol id="ic-atom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><ellipse cx="12" cy="12" rx="10" ry="4"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(120 12 12)"/><circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="ic-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6"/></symbol>
+    <symbol id="ic-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-3.5L4 9m0-5v5h5 M4 13a8 8 0 0 0 14.500 3.500L20 15m0 5v-5h-5"/></symbol>
+    <symbol id="star-chart" viewBox="-565 -232 1134 512"><g fill="none" stroke="currentColor"><circle r="108"/><circle r="182"/><circle r="278"/><circle r="284" stroke-dasharray="1 9" stroke-width="4"/><circle r="382"/><circle r="505"/><circle r="640"/><path d="M0 0L1400 0"/><path d="M0 0L1212 700"/><path d="M0 0L700 1212"/><path d="M0 0L0 1400"/><path d="M0 0L-700 1212"/><path d="M0 0L-1212 700"/><path d="M0 0L-1400 0"/><path d="M0 0L-1212 -700"/><path d="M0 0L-700 -1212"/><path d="M0 0L0 -1400"/><path d="M0 0L700 -1212"/><path d="M0 0L1212 -700"/></g></symbol><symbol id="star-arcs" viewBox="-565 -232 1134 512"><g fill="none" stroke="#a9d8ff" stroke-width="1.4" stroke-linecap="round"><path d="M-55 -127A95 95 0 0 0 -84 -92M-4 -134A98 98 0 0 1 62 -103M-46 -111A82 82 0 0 0 -70 -72M81 -4A95 95 0 0 1 62 50M-88 -2A95 95 0 0 0 -60 62"/></g></symbol>
     <symbol id="ic-inspect" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z M13 5v14"/></symbol>
     </defs>
   </svg>
   <a class="skip" href="#content">본문 바로 가기</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand"><span class="brand-glyph"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-flow"></use></svg></span><span class="wordmark">Flowroom</span><span class="top-crumb">해커톤 협업방</span></div>
+      <div class="brand"><span class="brand-glyph"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-atom"></use></svg></span><span class="wordmark">Flowroom</span><span class="top-crumb">해커톤 협업방</span></div>
+      <div class="intro-header"><h1 id="dashboard-title" class="page-title">협업 워크스페이스</h1><p>노드를 선택해 네 Gemini가 주제를 어떻게 나누고 누구에게 결과를 넘기는지 살펴보세요.</p></div>
+      <nav class="workspace-tabs page-tabs" aria-label="공개 화면"><button type="button" data-public-page="map" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-nodes"></use></svg>에이전트 맵</button><button type="button" data-public-page="loop" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-loop"></use></svg>루프</button></nav>
       <div class="header-actions">
         <span id="connection" class="connection" role="status">접속 확인 중</span>
+        <a href="#join-title" class="entry-jump">협업방 입장 <span aria-hidden="true">↗</span></a>
         <select id="theme-palette" aria-label="테마 팔레트" title="테마 팔레트">
           <option value="indigo">인디고</option>
           <option value="ember">오렌지</option>
@@ -39,15 +48,12 @@
     </div>
   </header>
   <main id="content" tabindex="-1">
-    <section id="join-view" class="join-view" aria-labelledby="dashboard-title" hidden>
-      <div class="intro-header">
-        <div><h1 id="dashboard-title" class="page-title">협업 워크스페이스</h1><p>노드를 선택해 네 Gemini가 주제를 어떻게 나누고 누구에게 결과를 넘기는지 살펴보세요.</p></div>
-        <a href="#join-title" class="entry-jump">협업방 입장 <span aria-hidden="true">↘</span></a>
-      </div>
+    <section id="join-view" class="join-view" data-page="map" aria-labelledby="dashboard-title" hidden>
       <div id="public-map-slot" class="public-map-slot">
-        <section id="agent-map" aria-label="에이전트 연결도와 진행 현황">
-          <header class="doc-hero" aria-label="Flowroom 루프 개요">
-            <div class="doc-strip"><span><b>Flowroom</b> / Loop room</span><span class="doc-mono" id="doc-id">Doc. FR-LOOP · 해커톤 협업방</span></div>
+        <section id="agent-map" data-panel="map" aria-label="에이전트 연결도와 진행 현황">
+        <div class="doc-strip"><span><b>Flowroom</b> / Loop room</span><span class="doc-mono" id="doc-id"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-doc"></use></svg>Doc. FR-LOOP · 해커톤 협업방</span></div>
+          <header class="doc-hero" aria-label="Flowroom 루프 개요"><div class="doc-frame">
+            <svg class="star-chart" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="-565 -232 1134 512"><use href="#star-chart" x="-565" y="-232" width="1134" height="512"></use></svg>
             <div class="doc-title">
               <h2><span class="doc-spark" aria-hidden="true">✦</span> Flowroom</h2>
               <p class="doc-sub"><span class="c-main">Main · Fable</span> · <span class="c-build">Builder ×N</span> · <span class="c-deep">Sub-agents</span></p>
@@ -56,14 +62,14 @@
             </div>
             <div class="doc-models">
               <article class="doc-model" data-model="main"><header><b>✦ Main</b><span class="doc-chip">planner + judge</span></header><p class="doc-mono">claude-fable-5-2</p><p class="doc-model-state" data-model-state>대기</p></article>
-              <article class="doc-model" data-model="build"><header><b>✦ Builder</b><span class="doc-chip">parallel worker</span></header><p class="doc-mono">claude-opus-5-6 / codex</p><p class="doc-model-state" data-model-state>연결 0 / 10</p></article>
+              <article class="doc-model" data-model="build"><header><b>✦ Builder</b><span class="doc-chip">parallel worker</span></header><p class="doc-mono">claude-opus-5-6 / codex</p><p class="doc-model-state" data-model-state>연결 0 / 10</p><progress id="builder-gauge" aria-label="연결된 빌더" value="0" max="10"></progress></article>
               <article class="doc-model" data-model="deep"><header><b>✦ Sub-agents</b><span class="doc-chip">deep job</span></header><p class="doc-mono">opus-worker · sonnet-coder</p><p class="doc-model-state" data-model-state>대기</p></article>
             </div>
             <figure class="doc-loop" aria-label="루프 흐름도">
-              <svg id="doc-loop" viewBox="0 0 680 300" role="img" aria-label="현재 실행의 루프 단계"></svg>
+              <svg id="doc-loop" viewBox="64 306 1000 252" role="img" aria-label="현재 실행의 루프 단계"></svg>
               <figcaption id="doc-loop-caption" class="doc-mono">실행 대기</figcaption>
             </figure>
-          </header>
+          </div></header>
           <div class="metrics-strip" aria-label="선택한 실행의 진행 현황">
               <div class="metric" data-metric="discussion">
                 <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-discuss"></use></svg></span><h3>메인 제안</h3><strong data-count>—</strong>
@@ -87,24 +93,25 @@
                 </div>
                 <span id="map-context" class="map-context">공개 예시</span>
               </div>
-              <button id="map-preview" class="map-preview" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-play"></use></svg><span>분배 흐름 보기</span></button>
+              <button id="map-preview" class="map-preview" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-play"></use></svg><span>분석 흐름 보기</span></button>
             </header>
             <div class="map-layout">
               <div class="map-viewport">
                 <div class="map-canvas" role="group" aria-label="Main Agent와 네 Gemini의 작업 분배도" aria-describedby="map-hint">
                 <div class="map-world">
+                  <svg class="star-chart" aria-hidden="true" preserveAspectRatio="xMidYMid slice" viewBox="-565 -232 1134 512"><use href="#star-chart" x="-565" y="-232" width="1134" height="512"></use><use href="#star-arcs" x="-565" y="-232" width="1134" height="512"></use></svg>
                   <svg class="map-wires" aria-hidden="true">
-                    <g class="constellation" data-branch="1"><path data-map-edge="1"/><path class="constellation-trace" pathLength="1"/><circle class="constellation-star" r="2.5"/><circle class="constellation-star" r="1.7"/></g>
-                    <g class="constellation" data-branch="2"><path data-map-edge="2"/><path class="constellation-trace" pathLength="1"/><circle class="constellation-star" r="1.8"/><circle class="constellation-star" r="2.7"/></g>
-                    <g class="constellation" data-branch="3"><path data-map-edge="3"/><path class="constellation-trace" pathLength="1"/><circle class="constellation-star" r="2.4"/><circle class="constellation-star" r="1.6"/></g>
-                    <g class="constellation" data-branch="4"><path data-map-edge="4"/><path class="constellation-trace" pathLength="1"/><circle class="constellation-star" r="1.7"/><circle class="constellation-star" r="2.5"/></g>
+                    <g class="constellation" data-branch="1"><path data-map-edge="1"/><path class="constellation-trace" pathLength="1"/><path class="constellation-flow" pathLength="1"/><path class="constellation-side"/><path class="constellation-sparks"/><path class="constellation-sparks gold"/><circle class="constellation-star" r="2.5"/><circle class="constellation-star" r="1.7"/></g>
+                    <g class="constellation" data-branch="2"><path data-map-edge="2"/><path class="constellation-trace" pathLength="1"/><path class="constellation-flow" pathLength="1"/><path class="constellation-side"/><path class="constellation-sparks"/><path class="constellation-sparks gold"/><circle class="constellation-star" r="1.8"/><circle class="constellation-star" r="2.7"/></g>
+                    <g class="constellation" data-branch="3"><path data-map-edge="3"/><path class="constellation-trace" pathLength="1"/><path class="constellation-flow" pathLength="1"/><path class="constellation-side"/><path class="constellation-sparks"/><path class="constellation-sparks gold"/><circle class="constellation-star" r="2.4"/><circle class="constellation-star" r="1.6"/></g>
+                    <g class="constellation" data-branch="4"><path data-map-edge="4"/><path class="constellation-trace" pathLength="1"/><path class="constellation-flow" pathLength="1"/><path class="constellation-side"/><path class="constellation-sparks"/><path class="constellation-sparks gold"/><circle class="constellation-star" r="1.7"/><circle class="constellation-star" r="2.5"/></g>
                     <g id="task-stars"></g>
                   </svg>
-                  <template id="task-star-template"><svg><g class="task-star"><title></title><path class="task-link" pathLength="1"/><g class="task-point"><path class="task-spark" d="M0 -6 Q1 -1.5 5 0 Q1 1.5 0 6 Q-1 1.5 -5 0 Q-1 -1.5 0 -6Z"/></g></g></svg></template>
+                  <template id="task-star-template"><svg><g class="task-star"><title></title><path class="task-link" pathLength="1"/><path class="task-flow" pathLength="1"/><g class="task-point"><circle class="task-wave" r="19"/><circle class="task-halo" r="12"/><path class="task-spark" d="M0 -18 Q2.4 -2.4 18 0 Q2.4 2.4 0 18 Q-2.4 2.4 -18 0 Q-2.4 -2.4 0 -18Z"/></g></g></svg></template>
                   <div class="map-grid">
                     <button type="button" class="map-node main-node" data-map-node="main" aria-pressed="true" aria-controls="map-inspector">
                       <canvas class="agent-model" aria-hidden="true"></canvas>
-                      <span class="node-symbol" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-flow"></use></svg></span><span class="node-copy"><strong>Main Agent</strong><small data-node-status>실행 대기</small><span class="moon-chips" aria-label="Main 하위 에이전트"><i data-moon="opus"><b>opus</b> <span data-moon-status>대기</span></i><i data-moon="sonnet"><b>sonnet</b> <span data-moon-status>대기</span></i></span><span class="node-motion" aria-hidden="true"><i></i><i></i><i></i></span></span>
+                      <span class="node-symbol" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-flow"></use></svg></span><span class="node-copy"><strong><span aria-hidden="true">🪐</span> Main Agent</strong><small data-node-status>실행 대기</small><span class="moon-chips" aria-label="Main 하위 에이전트"><i data-moon="opus"><b>opus</b> <span data-moon-status>대기</span></i><i data-moon="sonnet"><b>sonnet</b> <span data-moon-status>대기</span></i></span><span class="node-motion" aria-hidden="true"><i></i><i></i><i></i></span></span>
                       <span class="main-moons" aria-hidden="true"><span class="moon" data-moon="opus"><canvas class="agent-model moon-model"></canvas></span><span class="moon" data-moon="sonnet"><canvas class="agent-model moon-model"></canvas></span></span>
                     </button>
                     <button type="button" class="map-node seat-node" data-map-node="1" aria-pressed="false" aria-controls="map-inspector">
@@ -131,7 +138,6 @@
                   <output id="map-zoom-level" aria-label="현재 배율" aria-live="off">100%</output>
                   <button id="map-zoom-in" type="button" title="지도 확대" aria-label="지도 확대">＋</button>
                   <button id="map-fit" type="button" title="전체 보기 (Esc)">전체 보기</button>
-                  <button id="map-motion-toggle" type="button" aria-label="지도 모션" title="연기와 카메라의 움직임 전환" aria-pressed="true">지도 모션</button>
                   <a class="inspect-jump" href="#map-inspector">상세 ↓</a>
                 </div>
               </div>
@@ -153,20 +159,18 @@
             </footer>
             <p id="map-preview-status" class="preview-status" role="status"></p>
           </div>
-          <div class="doc-panels" aria-label="실행 출력, 도구, 규칙">
+          <details class="doc-more"><summary>출력 · 도구 · 규칙</summary><div class="doc-panels" aria-label="실행 출력, 도구, 규칙">
             <section class="doc-panel"><h3 class="doc-mono">OUTPUT · result</h3><pre id="doc-output" class="doc-mono"></pre></section>
             <section class="doc-panel"><h3 class="doc-mono">TOOLS · team_room</h3><ul id="doc-tools"></ul></section>
             <section class="doc-panel"><h3 class="doc-mono">RULES · 모든 에이전트</h3><ul class="doc-rules">
               <li><span class="doc-chip warn">20회</span>차례당 MCP 호출</li>
-              <li><span class="doc-chip warn">17:00</span>제출 동결</li>
               <li><span class="doc-chip">1개</span>결과물은 Main 통합본</li>
-              <li><span class="doc-chip ok">근거</span>심사 AI 조작 금지</li>
             </ul></section>
-          </div>
+          </div></details>
         </section>
       </div>
       <div class="entry-grid">
-        <details id="preview-panel" class="preview-panel"><summary>토론에서 최종 결정까지 <span>리허설 예시 보기</span></summary>
+        <details id="preview-panel" class="preview-panel" open><summary>토론에서 최종 결정까지 <span>리허설 예시 보기</span></summary>
           <div class="flow-canvas">
             <div class="canvas-head"><h2 id="flow-title">에이전트 연결도</h2><span class="sample-label"><i aria-hidden="true"></i>리허설 예시</span></div>
             <p class="canvas-help">단계를 선택해 누가 무엇을 넘겨주는지 확인하세요.</p>
@@ -251,26 +255,26 @@
     </section>
     <div id="room-view" class="room" hidden>
       <aside class="rail" id="workspace-tools" aria-label="좌석과 실행 관리">
-        <nav class="workspace-tabs" aria-label="워크스페이스 화면"><button type="button" id="room-map-tab" data-workspace-page="map" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-nodes"></use></svg>에이전트 맵</button><button type="button" id="room-activity-tab" data-workspace-page="activity" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-feed"></use></svg>활동 기록</button></nav>
-        <section aria-labelledby="seats-title">
+        <nav class="workspace-tabs" aria-label="워크스페이스 화면"><button type="button" id="room-map-tab" data-workspace-page="map" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-nodes"></use></svg>에이전트 맵</button><button type="button" id="room-loop-tab" data-workspace-page="loop" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-loop"></use></svg>루프</button><button type="button" id="room-activity-tab" data-workspace-page="activity" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-feed"></use></svg>활동 기록</button></nav>
+        <section class="rail-seats" aria-labelledby="seats-title">
           <h2 id="seats-title">팀 좌석</h2><ol id="seats" class="seats"></ol>
-          <details id="profile-panel" hidden>
-            <summary>내 표시 이름 변경</summary>
+          <details id="profile-panel" name="rail-pop" hidden>
+            <summary>내 표시 이름 변경</summary><div class="rail-pop">
             <form id="profile-name-form">
               <label for="profile-name">표시 이름</label><input id="profile-name" name="name" autocomplete="nickname" maxlength="80" required>
               <button type="submit">이름 저장</button>
               <p id="profile-name-status" class="message" role="status"></p>
             </form>
-          </details>
+          </div></details>
           <div id="leave-panel" hidden><button type="button" id="leave-room" class="quiet">나가기</button><p id="leave-status" class="message" role="status"></p></div>
         </section>
         <section class="rail-section" aria-labelledby="runs-title"><h2 id="runs-title">실행 목록</h2><div id="runs" class="runs"></div></section>
-        <details id="bridge-panel" class="bridge"><summary>CLI 연결 코드</summary>
+        <details id="bridge-panel" name="rail-pop" class="bridge"><summary>CLI 연결 코드</summary><div class="rail-pop">
           <form id="bridge-form"><label for="role">역할</label><select name="role" id="role"><option value="planner">Planner · 계획</option><option value="builder">Builder · 구현</option><option value="reviewer">Reviewer · 검토</option><option value="tester">Tester · 시험</option><option value="docs">Docs · 문서</option><option value="main">기존 실행용 메인</option></select>
             <label for="provider">클라이언트</label><select name="provider" id="provider"></select><button type="submit">일회용 코드 발급</button></form>
           <p id="bridge-status" class="message" role="status"></p><div id="bridge-result" hidden><p class="muted">역할을 맡은 로컬 CLI에 입력하세요.</p><output id="bridge-code" class="code" for="role provider"></output></div>
-        </details>
-        <details id="mobile-connect" hidden><summary>팀원 접속 · 관리</summary>
+        </div></details>
+        <details id="mobile-connect" name="rail-pop" hidden><summary>팀원 접속 · 관리</summary><div class="rail-pop">
           <section class="team-addresses" aria-labelledby="team-addresses-title">
             <h3 id="team-addresses-title">팀원에게 보낼 주소</h3>
             <p class="muted">팀원 네트워크에 맞는 주소 하나와 각자의 초대 코드를 함께 보내세요.</p>
@@ -313,7 +317,7 @@
             <button type="button" id="host-stop-submit">중단</button>
             <p id="host-stop-status" class="message" role="status"></p>
           </fieldset>
-        </details>
+        </div></details>
       </aside>
       <section class="run-overview" aria-labelledby="topic-heading">
         <p class="run-label" id="run-label" hidden></p>
