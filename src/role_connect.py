@@ -34,7 +34,7 @@ INSTALL_PAGES = {'claude': 'https://code.claude.com/docs/en/quickstart', 'codex'
 CLOSED_STAGES = ('accepted', 'blocked', 'cancelled', 'expired')
 RUNNER_TIMEOUT = 900  # a stuck turn is cut after 15 minutes and handed back instead of waiting on a prompt
 RUNNER_POLL = 15  # seconds between room checks; four builders at 6 s would use most of ngrok's free monthly requests in one day
-BUILDER_MODEL = 'claude-opus-5-5'
+BUILDER_MODEL = 'claude-opus-5-6'
 MAX_CALLS = 20  # MCP round trips per builder turn; past it the agent must submit or escalate to main
 CONSENT_FILE = '.flowroom-full-access'
 FULL_ACCESS_NOTICE = (
@@ -312,7 +312,7 @@ def check_actor(origin, token, run_id, client, role, lan=False):
 
 def start(args):
     role = args.role or 'builder'  # every member seat builds; main and its sub-agents judge
-    client = args.client or choose('Builder 하위 에이전트로 쓸 CLI를 고르세요 (Claude는 Opus 5.5).', CLIENT_NAMES)
+    client = args.client or choose('Builder 하위 에이전트로 쓸 CLI를 고르세요 (Claude는 Opus 5.6).', CLIENT_NAMES)
     origin = room_address(args.room, trusted_lan=True)
     executable = find_cli(client)
     profile = profile_name(origin, client, role)
