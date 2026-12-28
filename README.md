@@ -54,15 +54,17 @@
 
 ### 처음 설치 (새 호스트 PC)
 
-저장소를 내려받거나 [호스트용 ZIP](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/flowroom-host.zip)을 풉니다. Python 3과 Claude Code(로그인)가 필요하고, ngrok 공유를 쓰면 아래 "처음 한 번 ngrok 설정"을, 결과물 자동 업로드를 쓰면 `gh auth login`을 먼저 합니다. ZIP을 풀었다면 아래 명령의 `src\host-start.cmd`를 `Flowroom-host\host-start.cmd`로 바꿔 실행합니다. 방 기록(`.room-state\`)은 그 폴더 안에 새로 생깁니다.
+저장소를 내려받거나 [호스트용 ZIP](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/flowroom-host.zip)을 풉니다. Python 3, Claude Code(로그인), Tailscale(로그인)이 필요합니다. 팀 주소는 아래 "팀 주소 열기 (Tailscale)"에서 한 번 설정합니다. 예비 방법인 ngrok을 쓰면 "처음 한 번 ngrok 설정"을, 결과물 자동 업로드를 쓰면 `gh auth login`을 먼저 합니다. ZIP을 풀었다면 아래 명령의 `src\host-start.cmd`를 `Flowroom-host\host-start.cmd`로 바꿔 실행합니다. 방 기록(`.room-state\`)은 그 폴더 안에 새로 생깁니다.
 
-### 바탕화면 아이콘 한 번
+### 서버 시작
 
-바탕화면 **호스트 시작**을 더블클릭합니다. 아이콘은 아래 명령을 실행합니다.
+팀 주소는 Tailscale로 열므로 외부 공유 없이(`--no-share`) 시작합니다.
 
 ```powershell
-& 'src\host-start.cmd' --share ngrok --publish-remote https://github.com/castle923/Hackathon.git
+& 'src\host-start.cmd' --no-share --publish-remote https://github.com/castle923/Hackathon.git
 ```
+
+바탕화면 **호스트 시작** 아이콘은 `--no-share` 대신 `--share ngrok`으로 실행해 ngrok 공개 주소를 엽니다. Tailscale로 운영하는 동안에는 아이콘 대신 위 명령을 씁니다.
 
 `host-start.cmd`(`host_start.py`)가 아래를 순서대로 시작하고, 꺼진 구성 요소는 10초 뒤 다시 띄웁니다. 창에서 `Ctrl+C`를 누르면 모두(ngrok·Caddy 포함) 정상 종료합니다. 출력은 `src\.room-state\logs\<이름>.log`에 남습니다. 이미 켜져 있으면 관리자 화면만 다시 엽니다.
 
@@ -70,9 +72,10 @@
 |---|---|
 | `server` | 방 서버와 관리자 화면 `http://127.0.0.1:8787` |
 | `lan` | 같은 Wi-Fi 팀원용 `http://<이 PC 사설 IP>:7410` |
-| `share` | 다른 네트워크 팀원용 외부 주소. `--share ngrok`이면 ngrok 고정 주소(`managed_share.py`), `--share ip`이면 공인 IP HTTPS(`ip_share.py`, 공유기 포트포워딩 필요) |
+| `share` | 예비용 인터넷 공개 주소. `--no-share`이면 켜지 않습니다. `--share ngrok`이면 ngrok 고정 주소(`managed_share.py`), `--share ip`이면 공인 IP HTTPS(`ip_share.py`, 공유기 포트포워딩 필요) |
 | `main` | Main Agent 러너. 차례마다 `%USERPROFILE%\Flowroom\main`에서 `claude -p --model claude-fable-5-2`를 실행합니다. |
 
+- **ngrok은 예비 방법입니다**: Tailscale을 설치할 수 없는 팀원이 있을 때만 씁니다. 주소가 인터넷에 공개되고 무료 한도는 월 20,000건입니다.
 - **처음 한 번 ngrok 설정**: 호스트 폴더의 `managed-share.cmd`를 실행해 ngrok 무료 계정의 Authtoken을 저장합니다. 그 뒤로는 아이콘이 묻지 않고 ngrok 공유를 엽니다. 현재 주소는 `src\.room-state\logs\share.log`의 "고정 HTTPS 팀 주소" 줄과 관리자 화면에서 확인합니다.
 - **주소 고정**: ngrok 대시보드 **Domains**에서 무료 개발 도메인을 받아 두지 않으면 호스트를 다시 켤 때마다 주소가 바뀝니다(`xxxx-<공인IP>.ngrok-free.app` 형식). 도메인을 받았다면 그 주소를 `src\.room-state\managed-share.origin`에 한 줄로 적어 두면 항상 같은 주소로 열립니다.
 - **결과물 GitHub 자동 업로드**: `--publish-remote <저장소 주소>`를 주면 Main이 채택(accepted)한 실행마다 결과물을 그 저장소의 `test/run-N/`에 올리고 PR을 만들어 바로 병합합니다(`publish_results.py`). 내용은 `README.md`(명세·작업·상호 검토·판정·기록), `result/`(Main 통합본), `builders/`(Builder 제출본)입니다. 개발용 작업 사본은 건드리지 않고 `%USERPROFILE%\Flowroom\publish\repo` 전용 사본을 씁니다. 호스트 PC에 `gh`(GitHub CLI) 로그인이 필요하며, 진행 상태는 대시보드 결과 영역에 "GitHub main 병합됨"처럼 표시됩니다. PR 생성이나 병합 중에 실패하면 1분 뒤 다시 시도하며, 이미 열린 PR은 새로 만들지 않고 이어서 병합하고 이미 병합된 PR은 완료로 기록합니다. 직접 내보내려면 `py -3 src\export_run.py <실행 번호> test\run-<번호>`.
@@ -80,6 +83,15 @@
 - **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.6으로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
 - 집에 두고 가는 PC는 절전 해제, Windows 업데이트 자동 재시작 연기, 원격 확인 수단(Parsec 등)을 미리 준비합니다.
 - 필요 없는 구성 요소는 `--no-lan`, `--no-share`, `--no-main`으로 끕니다.
+
+### 팀 주소 열기 (Tailscale)
+
+팀 주소는 Tailscale 내부 전용(`tailnet only`)입니다. 인터넷에는 공개되지 않고, 호스트가 초대한 사람의 기기에서만 열립니다. 그래서 **팀원도 각자 Tailscale을 설치해야 합니다.**
+
+1. **호스트 PC 준비(한 번)**: [Tailscale](https://tailscale.com/download/windows)을 설치하고 로그인합니다. 관리 화면의 DNS 설정에서 MagicDNS와 [HTTPS 인증서](https://tailscale.com/docs/how-to/set-up-https-certificates)를 켭니다.
+2. **주소 만들기(한 번)**: 서버를 켠 상태에서 호스트 폴더의 `team-network.cmd`를 실행합니다. `https://<PC 이름>.<tailnet 이름>.ts.net` 주소를 만들어 협업방에 저장합니다. PC를 다시 켜도 유지됩니다. 나중에 ngrok으로 열었다면 팀 주소가 바뀌므로 다시 실행합니다.
+3. **팀원 초대(사람마다 한 번)**: [Machines](https://console.tailscale.com/admin/machines)에서 호스트 PC의 **⋯ → Share**를 누르고, 이메일로 초대하거나 초대 링크를 복사해 보냅니다. 이 방법은 호스트 PC 한 대만 공유합니다. 링크는 기본이 1회용이고 쓰지 않으면 30일 뒤 만료됩니다. 링크를 가진 사람이 접속 권한을 얻으므로 공개된 곳에 올리지 않습니다.
+4. **전달할 것**: Tailscale 초대, 협업방 주소, 방 초대 코드(아래 "초대"), 좌석 번호. Tailscale 초대는 주소에 접속하는 권한이고 방 초대 코드는 좌석에 입장하는 권한이라 둘 다 필요합니다. 실제 주소는 이 저장소에 적지 않고 팀원에게 직접 보냅니다.
 
 ### 관리자 화면에서 하는 일
 
@@ -97,7 +109,14 @@
 전날 사전 점검 때 0~5를 끝내 두고, 당일에는 6만 합니다. **순서는 브라우저 입장이 먼저입니다.** 두 실행기 모두 입장한 좌석 화면에서 발급하는 연결 코드가 필요합니다.
 
 0. **미리 준비**: Claude Code(`claude`) 또는 Codex(`codex`) 중 하나를 설치하고 터미널에서 한 번 열어 본인 계정으로 로그인해 둡니다. 실제 작업은 이 CLI가 본인 계정과 한도로 합니다. 키트는 이 CLI를 설치하지 않습니다(없으면 "CLI를 찾을 수 없습니다"로 멈춥니다). Python 3.13·MCP 패키지·Antigravity CLI는 키트가 처음 실행될 때 자동으로 준비합니다(Python은 `winget`으로 설치하므로 `winget`이 없는 PC는 Python 3.10 이상을 직접 설치합니다). GitHub 계정은 필요 없습니다.
-1. **받을 것과 입장**: 호스트에게 협업방 주소(ngrok `https://….ngrok-free.dev`), 개인 초대 코드(20분, 1회용), 좌석 번호를 받습니다. 브라우저에서 주소를 열고(ngrok 안내 화면이 나오면 **Visit Site**) 초대 코드로 좌석에 입장합니다. 이 탭은 연결이 끝날 때까지 열어 둡니다.
+
+   **Tailscale 설치(필수)**: 협업방 주소는 Tailscale에 연결된 기기에서만 열립니다. 브라우저만 쓰는 사람과 Builder 모두, 접속할 PC마다 설치합니다.
+   1. 호스트가 보낸 Tailscale 초대 링크를 열고 본인 계정으로 로그인해 수락합니다. 계정이 없으면 이때 만듭니다. 학교·회사가 관리하는 계정은 수락 권한이 없을 수 있으니 개인 계정을 씁니다.
+   2. [Tailscale](https://tailscale.com/download/windows)을 설치하고 **초대를 수락한 계정**으로 로그인합니다.
+   3. Windows 알림 영역의 Tailscale 아이콘이 연결됨(Connected)인지 확인합니다. 작업하는 동안 계속 켜 둡니다.
+
+   주소가 열리지 않으면 Tailscale이 켜져 있는지, 수락한 계정과 로그인한 계정이 같은지, `.ts.net`까지 전체 주소를 입력했는지 확인합니다. 그래도 안 되면 본인 Tailscale 관리 화면의 DNS 설정에서 MagicDNS가 켜져 있는지 봅니다.
+1. **받을 것과 입장**: 호스트에게 협업방 주소(`https://….ts.net`), 개인 초대 코드(20분, 1회용), 좌석 번호를 받습니다. Tailscale을 켠 상태로 브라우저에서 주소를 열고 초대 코드로 좌석에 입장합니다. 이 탭은 연결이 끝날 때까지 열어 둡니다.
 2. **키트 받기**: 맨 위 **팀원용 ZIP 다운로드**로 `team-antigravity.zip`을 받아 풀면 `Flowroom` 폴더가 나옵니다. 또는 아래 명령으로 `%USERPROFILE%\Flowroom\kit`에 받아 풀고 3번까지 이어서 실행할 수 있습니다.
 
    ```powershell
@@ -164,6 +183,7 @@ py -3 -B -m unittest discover -s tests -t .
 - Builder 상호 검토(서로의 결과물 실행·의견 → 개선·재제출)와 Main 통합본 하나만 결과물로 내는 흐름을 넣었습니다(엔진 시험으로 확인, 실제 방 종단 시험은 아직).
 - Builder 한 차례당 MCP 20회 한도, 차례당 15분(Main 20분) 제한과 1회 재시도, 사용량 한도 시 Sonnet 전환과 선택형 알림을 넣었습니다.
 - 대시보드: 문서 인포그래픽 틀(상단 문서 머리줄·제목, 모델 카드 3장, 도는 루프 흐름도, 하단 OUTPUT·TOOLS·RULES)을 씌우고, 안쪽 에이전트 맵(Gemini 별·Main 행성)은 그대로 둡니다. 별은 미리 떠 있지 않고 팀원이 좌석에 연결될 때마다 떠올라 Main 주위에 고르게 자리 잡으며, 연결이 끊기면 사라집니다.
+- 팀 주소는 Tailscale 내부 전용으로 운영합니다(2026-12-28 기준). ngrok은 예비 방법입니다.
 - 호스트는 바탕화면 **호스트 시작**(ngrok 공유) 하나로 방 서버·LAN·외부 공유·Main 러너를 시작합니다. 아이콘 실행 → ngrok 주소 발급 → 외부 3개국 노드 HTTP 200을 확인했습니다(2026-12-03). ngrok 무료 개발 도메인으로 주소를 고정해 호스트를 재시작해도 팀 주소가 바뀌지 않습니다.
 - 팀원은 대시보드 **나가기**로 자기 좌석을 비울 수 있습니다(2026-12-04).
 
@@ -175,4 +195,5 @@ py -3 -B -m unittest discover -s tests -t .
 **아직 확인하지 않은 것**
 - 새 구조(전원 Builder, Main 하위 에이전트 비교)로 실제 방에서 주제 1건을 끝까지 진행하는 종단 시험.
 - Builder 하위 에이전트가 Codex일 때 하위 에이전트 병렬 실행(Codex에는 Claude Code의 Agent 도구가 없어 단일 에이전트로 작업합니다)과 웹 검색.
-- 팀원 4명 외부 접속 시 ngrok 무료 한도(월 20,000건) 소진 속도. Builder 러너는 15초마다 확인하므로 Builder 4명이 실행 하나를 따라가면 시간당 약 1,900건(확인 요청만)입니다. Tailscale 전환은 팀 논의 후 결정합니다.
+- 팀원 4명 외부 접속 시 ngrok 무료 한도(월 20,000건) 소진 속도. Builder 러너는 15초마다 확인하므로 Builder 4명이 실행 하나를 따라가면 시간당 약 1,900건(확인 요청만)입니다. 지금은 Tailscale을 쓰므로 ngrok으로 열 때만 해당합니다.
+- 외부 팀원이 Tailscale 공유 초대를 받아 다른 네트워크에서 입장하고 Builder까지 연결하는 과정.
