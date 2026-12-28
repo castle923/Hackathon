@@ -177,14 +177,14 @@ class CDP:
                 const world=map.querySelector('.map-world'); const rect=e=>{{const r=e.getBoundingClientRect(); return [r.left,r.top,r.width,r.height];}};
                 return {{selected:map.dataset.selectedNode,zoom:document.querySelector('#map-zoom-level').textContent, moving:map.dataset.cameraMoving,
                     node:rect(node),canvas:rect(canvas),world:rect(world),transform:getComputedStyle(world).transform,
-                    scroll:[canvas.scrollLeft,canvas.scrollTop,world.scrollLeft,world.scrollTop],offsetParent:node.offsetParent?.className, goal:cameraGoal.button?.dataset.mapNode, motion:cameraMotionEnabled()}};}})()""")
+                    scroll:[canvas.scrollLeft,canvas.scrollTop,world.scrollLeft,world.scrollTop],offsetParent:node.offsetParent?.className, goal:cameraGoal.button?.dataset.mapNode}};}})()""")
             raise AssertionError(f'map_centered diagnostic: {detail}')
 
     async def map_zoom_controls(self):
         floor = await self.evaluate("Math.round(Number(document.querySelector('#agent-map').dataset.fitScale || 1)*100) + '%'")
         for control, expected in (('in', '175%'), ('out', floor)):
             await self.evaluate(f"{{const control = document.querySelector('#map-zoom-{control}'); for (let n=0; n<12; n++) control.click();}}")
-            assert await self.evaluate("document.querySelector('#map-zoom-level').textContent.trim()") == expected
+            await self.until(f"document.querySelector('#map-zoom-level').textContent.trim() === '{expected}'")
         await self.map_default_camera()
 
     async def pointer_click(self, selector):
@@ -256,7 +256,7 @@ class CDP:
             return {map:hash(map.querySelector('[data-map-node=main] canvas'),.48),
                 detail:map.dataset.selectedNode === 'main' ? hash(document.querySelector('#smoke-detail'),0) : null};})()""")
 
-    async def model_motion(self, moving):
+    async def model_motion(self):
         await self.call('Page.bringToFront')
         await self.evaluate("document.querySelector('#agent-map').scrollIntoView({block:'center', behavior:'instant'})")
         await self.until("document.visibilityState === 'visible'")
@@ -266,23 +266,23 @@ class CDP:
         orbit = await self.orbit_hashes()
         orbit_samples = {key:{value} for key,value in orbit.items() if value is not None}
         changes = {node: False for node in first}
-        deadline = time.monotonic() + (4 if moving else .5)  # thirteen canvases share the frame budget
+        deadline = time.monotonic() + 4  # thirteen canvases share the frame budget
         while True:
-            await asyncio.sleep(.15 if moving else .5)
+            await asyncio.sleep(.15)
             sample = await self.map_models()
             for key, value in (await self.orbit_hashes()).items():
                 if key in orbit_samples:
                     orbit_samples[key].add(value)
             assert camera == await self.evaluate("getComputedStyle(document.querySelector('.map-world')).transform"), 'camera moved during smoke check'
             for node in first:
-                changes[node] |= (first[node]['core'] != sample[node]['core'] if moving else first[node] != sample[node])
-            if not moving or (all(changes.values()) and all(len(values) >= 3 for values in orbit_samples.values())) or time.monotonic() >= deadline:
+                changes[node] |= first[node]['core'] != sample[node]['core']
+            if (all(changes.values()) and all(len(values) >= 3 for values in orbit_samples.values())) or time.monotonic() >= deadline:
                 break
-        state = await self.evaluate("({hidden:document.hidden, visibility:document.visibilityState, enabled:cameraMotionEnabled(), pressed:document.querySelector('#map-motion-toggle').getAttribute('aria-pressed'), detail:(()=>{const d=document.querySelector('#smoke-detail'), r=d.getBoundingClientRect(); return {rendered:d.dataset.rendered, top:r.top, bottom:r.bottom, left:r.left, right:r.right, w:d.width, h:d.height, vw:innerWidth, vh:innerHeight, scrollY, panelHidden:d.closest('[hidden]')?.id ?? null};})()})")
-        assert all(value == moving for value in changes.values()), (moving, changes, state)
-        assert all(len(values) >= 3 if moving else len(values) == 1 for values in orbit_samples.values()), (moving, orbit_samples, state)
+        state = await self.evaluate("({hidden:document.hidden, visibility:document.visibilityState, detail:(()=>{const d=document.querySelector('#smoke-detail'), r=d.getBoundingClientRect(); return {rendered:d.dataset.rendered, top:r.top, bottom:r.bottom, left:r.left, right:r.right, w:d.width, h:d.height, vw:innerWidth, vh:innerHeight, scrollY, panelHidden:d.closest('[hidden]')?.id ?? null};})()})")
+        assert all(changes.values()), (changes, state)
+        assert all(len(values) >= 3 for values in orbit_samples.values()), (orbit_samples, state)
         print(f'Orbit samples (map/detail): { {key:len(values) for key,values in orbit_samples.items()} }', flush=True)
-        print(f"Smoke model inner pixels {'change' if moving else 'stay fixed'} for all five", flush=True)
+        print("Model inner pixels change for Main and all ten seats", flush=True)
 
     async def smoke_detail(self, main=False):
         # The detail preview sits below the map in the document layout and only renders while on screen.
@@ -582,14 +582,12 @@ async def scenario(port, hub, browser, profile, screenshots):
                 getComputedStyle(document.querySelector('#smoke-detail')).transform === 'none';})()""")
         await cdp.constellation()
         await cdp.map_models()
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'true'")
-        await cdp.model_motion(True)
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
-        await cdp.model_motion(False)
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'true'")
+        await cdp.evaluate("document.querySelector('[data-public-page=loop]').click()")
+        for number in range(1, 7):  # the example loop walks through all six steps by itself
+            await cdp.until(f"document.querySelector('#doc-loop-caption').textContent.startsWith('예시 {number}/6') && [...document.querySelectorAll('#doc-loop .stage')].findIndex(s => s.dataset.on === 'true') === {number - 1} && [...document.querySelectorAll('#doc-loop .runner')].findIndex(r => r.dataset.on === 'true') === {number - 1}", timeout=30)
+        await cdp.evaluate("document.querySelector('[data-public-page=map]').click()")
+        assert await cdp.evaluate("document.querySelector('#map-motion-toggle') === null")
+        await cdp.model_motion()
         await cdp.screenshot(screenshots, 'public-3d-before.png')
         await cdp.camera_frames('#agent-map [data-map-node="2"] canvas.agent-model', 1, 1.35, screenshots)
         await cdp.map_centered('2')
@@ -599,30 +597,11 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.map_default_camera()
         await cdp.call('Page.bringToFront')
         await cdp.until("document.visibilityState === 'visible'")
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
-        try:
-            await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
-        except AssertionError:
-            state = await cdp.evaluate("({pressed:document.querySelector('#map-motion-toggle').getAttribute('aria-pressed'), reduced:matchMedia('(prefers-reduced-motion: reduce)').matches, enabled:cameraMotionEnabled(), preference:cameraMotionPreference, stored:localStorage.getItem('flowroom-camera-motion'), observed:reducedCameraMotion.matches, hidden:document.hidden, visibility:document.visibilityState, selected:document.querySelector('#agent-map').dataset.selectedNode, moving:document.querySelector('#agent-map').dataset.cameraMoving})")
-            raise AssertionError(f'reduced motion diagnostic: {state}; errors: {cdp.errors}')
-        await cdp.model_motion(False)
-        await cdp.evaluate("window.qaInstant=[]; window.qaInstantListener=e=>window.qaInstant.push(e.detail.progress); window.addEventListener('flowroom-camera',window.qaInstantListener)")
-        await cdp.pointer_click('#agent-map [data-map-node="1"] canvas.agent-model')
-        instant = await cdp.evaluate("window.removeEventListener('flowroom-camera',window.qaInstantListener); ({moving:document.querySelector('#agent-map').dataset.cameraMoving, frames:window.qaInstant, selected:document.querySelector('#agent-map').dataset.selectedNode})")
-        assert instant['moving'] == 'false' and instant['frames'] == [1], instant
+        # The map always moves, also when the system asks for less motion.
+        await cdp.model_motion()
+        await cdp.camera_frames('#agent-map [data-map-node="1"] canvas.agent-model', 1, 1.35)
         await cdp.map_centered('1')
         await cdp.map_fit()
-        await cdp.pointer_click('#map-motion-toggle')
-        assert await cdp.evaluate("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'true'")
-        await cdp.model_motion(True)
-        await cdp.camera_frames('#agent-map [data-map-node="1"] canvas.agent-model', 1, 1.35)
-        await cdp.pointer_click('#map-motion-toggle')
-        assert await cdp.evaluate("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
-        await cdp.map_fit()
-        await cdp.model_motion(False)
-        await cdp.evaluate("localStorage.removeItem('flowroom-camera-motion')")
-        await cdp.call('Page.reload')
-        await cdp.until("!document.querySelector('#join-view').hidden && document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
         await cdp.call('Emulation.setEmulatedMedia', {'features': []})
         assert await cdp.evaluate("document.documentElement.dataset.theme === 'dark' && document.querySelector('#theme-palette').getClientRects().length === 0")
         dark_indigo = await cdp.dark_palette()
@@ -680,8 +659,6 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.map_metrics('4/4', '2/4', '0/4')
         for node, motion, label in (('1', 'thinking', '생각 중'), ('2', 'working', '작업 중'), ('3', 'waiting', '대기 중')):
             await cdp.map_motion(node, motion, f'예시 · {label}')
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'true'")
         await cdp.watch_connections()
         await cdp.evaluate("document.querySelector('#map-preview').click()")
         await cdp.until("document.querySelectorAll('.task-star').length === 7", timeout=12)
@@ -700,13 +677,6 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.until("document.querySelector('#agent-map').dataset.previewState === 'complete'", timeout=12)
         demo = await cdp.evaluate("({pulses:window.qaPulses, links:window.qaLinks, styles:window.qaPulseStyles, stars:window.qaDemoStars, remaining:document.querySelectorAll('.task-star').length, active:document.querySelectorAll('g.constellation[data-linked=true]').length})")
         assert sorted(demo['pulses']) == ['1','2','3','4'] and set(demo['links']) == {'1','2','3','4'} and demo['active'] == 0 and demo['remaining'] == 0 and len(demo['stars']) == 7 and all(int(star['id']) < 0 and '예시' in star['title'] for star in demo['stars']) and all(style and style['name'] != 'none' and style['visibility'] == 'visible' for style in demo['styles']), demo
-        await cdp.watch_connections()
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
-        await cdp.evaluate("document.querySelector('#map-preview').click()")
-        assert await cdp.evaluate("document.querySelector('#agent-map').dataset.previewState === 'complete' && document.querySelector('#map-preview-status').textContent.includes('실제 작업은 배정하지 않았습니다') && window.qaPulses.length === 0")
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'no-preference'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'true'")
         assert await cdp.evaluate("document.querySelector('#preview-panel').open")
         titles = set()
         for step in ('discussion', 'build', 'review', 'decision'):
@@ -837,15 +807,13 @@ async def scenario(port, hub, browser, profile, screenshots):
         await cdp.map_motion('1', 'unknown', '입장만 함')
         await cdp.until("document.querySelector('g.constellation[data-branch=\"1\"]').dataset.linked !== 'true' && document.querySelector('[data-map-node=main]').dataset.linked !== 'true'")
         assert '최근 활동' not in (await cdp.map_select('1'))['body']
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
-        await cdp.until("document.querySelector('#map-motion-toggle').getAttribute('aria-pressed') === 'false'")
         await cdp.watch_connections()
-        post_json(port, '/api/call/activity', {'run_id': run, 'request_id': 'edge-seat1-reduced', 'state': 'working'}, bridge['token'])
+        post_json(port, '/api/call/activity', {'run_id': run, 'request_id': 'edge-seat1-again', 'state': 'working'}, bridge['token'])
         await cdp.until("document.querySelector('g.constellation[data-branch=\"1\"]').dataset.linked === 'true'")
-        reduced_filter = await cdp.evaluate("getComputedStyle(document.querySelector('[data-map-node=\"1\"] canvas.agent-model')).filter")
-        assert reduced_filter != idle_filter and 'drop-shadow' in reduced_filter, (idle_filter, reduced_filter)
+        working_filter = await cdp.evaluate("getComputedStyle(document.querySelector('[data-map-node=\"1\"] canvas.agent-model')).filter")
+        assert working_filter != idle_filter and 'drop-shadow' in working_filter, (idle_filter, working_filter)
         await asyncio.sleep(.3)
-        assert await cdp.evaluate("window.qaPulses.length === 0 && document.querySelectorAll('g.constellation.is-connecting').length === 0 && document.querySelector('[data-map-node=main]').dataset.linked === 'true'")
+        assert await cdp.evaluate("window.qaPulses.join() === '1' && document.querySelector('[data-map-node=main]').dataset.linked === 'true'")
         with closing(hub.engine.connect()) as db:
             assert db.execute("UPDATE activities SET expires=? WHERE run_id=? AND seat=1 AND role='planner'", (time.time() - 1, run)).rowcount == 1
         await cdp.until("document.querySelector('g.constellation[data-branch=\"1\"]').dataset.linked !== 'true'")
@@ -869,13 +837,12 @@ async def scenario(port, hub, browser, profile, screenshots):
         parent_work = await cdp.map_select('2')
         assert PARENT_TASK in parent_work['list'] and 'Codex' in parent_work['list']
         assert f'작업 #{tasks[0][0]} {CHILD_TASK}' not in parent_work['list']
-        await cdp.call('Emulation.setEmulatedMedia', {'features': [{'name': 'prefers-reduced-motion', 'value': 'reduce'}]})
         child_work = await cdp.map_select('3', 'Enter')
         assert '3번 Gemini' in child_work['name'] and CHILD_TASK in child_work['list'] and 'Claude Code' in child_work['list']
         assert all(piece in child_work['list'] for piece in (f'#{tasks[0][0]}', f'#{tasks[1][0]}', 'fixtures/intake.csv'))
         assert await cdp.evaluate("document.querySelector('#agent-map [data-map-node=\"3\"]').dataset.state === 'active' && document.querySelector('#agent-map [data-map-edge=\"3\"]').dataset.state === 'active'")
         await cdp.map_centered('3')
-        assert await cdp.evaluate("document.querySelector('#agent-map').dataset.cameraMoving === 'false'")
+        await cdp.until("document.querySelector('#agent-map').dataset.cameraMoving === 'false'")
         await cdp.evaluate('window.scrollTo(0, 0)')
         await cdp.screenshot(screenshots, 'approved-live-zoomed.png')
         await cdp.press('Escape')

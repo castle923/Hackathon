@@ -107,7 +107,7 @@
                     <g class="constellation" data-branch="4"><path data-map-edge="4"/><path class="constellation-trace" pathLength="1"/><path class="constellation-flow" pathLength="1"/><path class="constellation-side"/><path class="constellation-sparks"/><path class="constellation-sparks gold"/><circle class="constellation-star" r="1.7"/><circle class="constellation-star" r="2.5"/></g>
                     <g id="task-stars"></g>
                   </svg>
-                  <template id="task-star-template"><svg><g class="task-star"><title></title><path class="task-link" pathLength="1"/><g class="task-point"><path class="task-spark" d="M0 -6 Q1 -1.5 5 0 Q1 1.5 0 6 Q-1 1.5 -5 0 Q-1 -1.5 0 -6Z"/></g></g></svg></template>
+                  <template id="task-star-template"><svg><g class="task-star"><title></title><path class="task-link" pathLength="1"/><path class="task-flow" pathLength="1"/><g class="task-point"><circle class="task-wave" r="19"/><circle class="task-halo" r="12"/><path class="task-spark" d="M0 -18 Q2.4 -2.4 18 0 Q2.4 2.4 0 18 Q-2.4 2.4 -18 0 Q-2.4 -2.4 0 -18Z"/></g></g></svg></template>
                   <div class="map-grid">
                     <button type="button" class="map-node main-node" data-map-node="main" aria-pressed="true" aria-controls="map-inspector">
                       <canvas class="agent-model" aria-hidden="true"></canvas>
@@ -138,7 +138,6 @@
                   <output id="map-zoom-level" aria-label="현재 배율" aria-live="off">100%</output>
                   <button id="map-zoom-in" type="button" title="지도 확대" aria-label="지도 확대">＋</button>
                   <button id="map-fit" type="button" title="전체 보기 (Esc)">전체 보기</button>
-                  <button id="map-motion-toggle" type="button" aria-label="지도 모션" title="연기와 카메라의 움직임 전환" aria-pressed="true">지도 모션</button>
                   <a class="inspect-jump" href="#map-inspector">상세 ↓</a>
                 </div>
               </div>

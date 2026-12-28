@@ -57,13 +57,6 @@ const agentMap = byId("agent-map");
 const mapWorld = agentMap?.querySelector(".map-world");
 const mapCanvas = agentMap?.querySelector(".map-canvas");
 const mapZoomLevel = byId("map-zoom-level");
-const mapMotionToggle = byId("map-motion-toggle");
-const reducedCameraMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const cameraMotionKey = "flowroom-camera-motion";
-let cameraMotionPreference = null;
-try { cameraMotionPreference = localStorage.getItem(cameraMotionKey); } catch { /* Follow the system preference. */ }
-const cameraMotionEnabled = () => cameraMotionPreference === "on" ||
-  (cameraMotionPreference !== "off" && !reducedCameraMotion.matches);
 const mapNode = (id) => mapCanvas?.querySelector(`button[data-map-node="${id}"]`);
 let camera = { scale: 1, x: 0, y: 0 };
 let cameraGoal = { button: null, scale: 1 };
@@ -97,7 +90,7 @@ paletteSelect.addEventListener("change", () => {
 });
 byId("theme-swap")?.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(() => setTheme(next));
+  if (document.startViewTransition) document.startViewTransition(() => setTheme(next));
   else setTheme(next);
 });
 
@@ -115,7 +108,7 @@ function setRoomView(view) {
 
 function switchRoomView(view) {
   if (byId("room-view")?.dataset.view === view) return;
-  if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(() => setRoomView(view));
+  if (document.startViewTransition) document.startViewTransition(() => setRoomView(view));
   else setRoomView(view);
 }
 byId("room-map-tab")?.addEventListener("click", () => switchRoomView("map"));
@@ -180,7 +173,7 @@ function moveCamera(button = null, scale = 1, animated = true) {
   if (button && !mapCanvas.clientWidth) return;
   const destination = cameraPosition(button, scale);
   const origin = camera;
-  if (!animated || !cameraMotionEnabled() ||
+  if (!animated ||
       (origin.scale === scale && origin.x === destination.x && origin.y === destination.y)) {
     camera = destination;
     drawCamera(1);
@@ -222,34 +215,7 @@ function changeZoom(delta) {
   moveCamera(mapNode(mapSelection), next);
 }
 
-function syncCameraMotion() {
-  const enabled = cameraMotionEnabled();
-  if (!mapMotionToggle) return;
-  agentMap.dataset.motionEnabled = String(enabled);
-  if (!enabled) {
-    for (const branch of agentMap.querySelectorAll(".is-connecting")) branch.classList.remove("is-connecting");
-    for (const star of agentMap.querySelectorAll(".task-star.is-entering")) star.classList.remove("is-entering");
-  }
-  const changed = mapMotionToggle.getAttribute("aria-pressed") !== String(enabled);
-  const label = enabled ? "지도 모션 켬" : "지도 모션 끔";
-  if (mapMotionToggle.textContent !== label) mapMotionToggle.textContent = label;
-  if (!changed) return;
-  mapMotionToggle.setAttribute("aria-pressed", String(enabled));
-  if (!enabled && cameraFrame !== null) moveCamera(cameraGoal.button, cameraGoal.scale, false);
-  window.dispatchEvent(new Event("flowroom-motion"));
-}
-
-syncCameraMotion();
 mapZoomLevel?.setAttribute("aria-live", "off");
-mapMotionToggle?.addEventListener("click", () => {
-  cameraMotionPreference = cameraMotionEnabled() ? "off" : "on";
-  try { localStorage.setItem(cameraMotionKey, cameraMotionPreference); } catch { /* Apply for this page. */ }
-  syncCameraMotion();
-});
-reducedCameraMotion.addEventListener("change", syncCameraMotion);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) syncCameraMotion();
-});
 // Each pair gives a star's distance along the route and its sideways offset.
 // Where the two stars of each route stand: share of the way from Main to the seat, and offset to its side.
 const constellationBends = {
@@ -383,17 +349,19 @@ const demoStars = [
 ].map(task => ({...task, status: "pending"}));
 
 const LOOP_STAGES = [
-  {key: "merge", title: "주제 병합", sub: "room_start ×N", color: "#3b82f6", at: [387, 388]},
-  {key: "build", title: "병렬 Builder", sub: "builder-N/ 구현", color: "#f59e0b", at: [566, 342]},
-  {key: "deep", title: "Main 기준 구현", sub: "sonnet · opus", color: "#f97316", at: [746, 388]},
-  {key: "peer", title: "상호 검토", sub: "1→2→…→N→1", color: "#ec4899", at: [746, 481]},
-  {key: "verify", title: "통합 · 판정", sub: "main_put → 채점", color: "#a855f7", at: [566, 528]},
-  {key: "answer", title: "결과물", sub: "통합본 1개", color: "#06b6d4", at: [387, 481]},
+  {key: "merge", title: "주제 병합", sub: "room_start ×N", color: "#3b82f6", at: [387, 388], how: "여러 사람이 낸 주제를 Main이 하나의 명세로 합칩니다"},
+  {key: "build", title: "병렬 Builder", sub: "builder-N/ 구현", color: "#f59e0b", at: [566, 342], how: "Builder들이 같은 명세를 각자 동시에 구현합니다"},
+  {key: "deep", title: "Main 기준 구현", sub: "sonnet · opus", color: "#f97316", at: [746, 388], how: "그동안 Main도 서브에이전트와 기준 구현을 만듭니다"},
+  {key: "peer", title: "상호 검토", sub: "1→2→…→N→1", color: "#ec4899", at: [746, 481], how: "Builder들이 서로의 구현을 돌아가며 검토합니다"},
+  {key: "verify", title: "통합 · 판정", sub: "main_put → 채점", color: "#a855f7", at: [566, 528], how: "Main이 좋은 부분을 합치고 실행해 채점합니다"},
+  {key: "answer", title: "결과물", sub: "통합본 1개", color: "#06b6d4", at: [387, 481], how: "합격한 통합본 하나를 결과물로 내보냅니다"},
 ];
 const TOOL_OF = {start: "room_start", input: "room_start", spec: "room_post · spec", delegate: "room_delegate", claim: "room_claim",
   submit: "room_submit", peer_review: "room_post · peer_review", candidate: "room_candidate", revise: "room_revise",
   decide: "room_decide", test_report: "room_test_report", ask: "room_ask"};
 let loopDrawn = false;
+const LOOP_STEP_MS = 3200;  // as long as one pass of the light in style.css
+let demoStage = 0, stepDemo = null;
 function loopStage(run, events, tasks) {
   if (!run) return -1;
   if (run.stage === "accepted") return 5;
@@ -452,7 +420,8 @@ function drawLoop() {
 function renderDoc(run, events, tasks, activities, live) {
   if (!byId("doc-loop")) return;
   drawLoop();
-  const stage = live ? loopStage(run, events, tasks) : Math.floor(Date.now() / 2600) % LOOP_STAGES.length;
+  stepDemo = live ? null : () => renderDoc(run, events, tasks, activities, live);
+  const stage = live ? loopStage(run, events, tasks) : demoStage;
   // Once the run is closed Main's sub-agents are recalled, whatever its runner reported last.
   const mainBusy = live && run && !["accepted", "blocked", "cancelled", "expired"].includes(run.stage) && ((state.runners ?? []).some((r) => r.run_id === run.id && r.seat === 0 && r.state === "running")
     || activities.some((a) => a.seat === 0 && ["thinking", "working"].includes(a.state)));
@@ -460,6 +429,8 @@ function renderDoc(run, events, tasks, activities, live) {
     const index = LOOP_STAGES.findIndex((s) => s.key === g.dataset.stage);
     g.dataset.on = String(index === stage || (g.dataset.stage === "deep" && stage === 1 && mainBusy));
   }
+  // The light runs from the current step to the next one; a finished run goes nowhere.
+  byId("doc-loop").querySelectorAll(".runner").forEach((runner, index) => { runner.dataset.on = String(index === stage && !(live && stage === 5)); });
   const current = LOOP_STAGES[stage];
   // Main's sub-agents: shown on the moons by the stage Main is in while its runner works (inferred, not reported by the CLI).
   const moonWork = !mainBusy ? null : {0: {opus: "요청 분석 보조"}, 1: {opus: "시험 항목 작성", sonnet: "기준 구현 작성"},
@@ -478,15 +449,16 @@ function renderDoc(run, events, tasks, activities, live) {
   }
   const hubStep = byId("doc-hub-step");
   if (hubStep) hubStep.textContent = current ? `step ${String(stage + 1).padStart(2, "0")} · R${run?.round ?? 1}` : "대기";
-  status("doc-loop-caption", !live ? "공개 예시 · 루프가 어떻게 도는지 살펴보세요" : run ? `실행 #${run.id} · ${current?.title ?? "종료됨"}` : "실행 대기");
+  status("doc-loop-caption", !live ? `예시 ${stage + 1}/${LOOP_STAGES.length} · ${current.how}` : run ? `실행 #${run.id} · ${current?.title ?? "종료됨"}` : "실행 대기");
   const connected = live ? SEATS.filter((seat) => seatHasBuilder(seat) && !seatLeft(seat)).length : 4;
   const joinedOnly = live ? SEATS.filter((seat) => memberName(seat) && !seatHasBuilder(seat)).length : 0;
   const models = {main: mainBusy ? "작업 중" : run ? "차례 대기" : "대기",
     build: `연결 ${connected} / ${SEATS.length}${joinedOnly ? ` · 입장만 ${joinedOnly}` : ""}${live && run ? ` · 제출 ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : ""}`,
     deep: mainBusy && [1, 2, 4].includes(stage) ? "기준 구현·시험 중" : "대기"};
   for (const card of document.querySelectorAll(".doc-model")) {
-    card.querySelector("[data-model-state]").textContent = models[card.dataset.model];
-    card.dataset.active = String({main: [0, 4], build: [1, 3], deep: [2]}[card.dataset.model].includes(stage));
+    const active = {main: [0, 4], build: [1, 3], deep: [2]}[card.dataset.model].includes(stage);
+    card.querySelector("[data-model-state]").textContent = !live && active && card.dataset.model !== "build" ? "예시 · 작업 중" : models[card.dataset.model];
+    card.dataset.active = String(active);
   }
   byId("builder-gauge").value = connected;
   const output = byId("doc-output");
@@ -502,6 +474,13 @@ function renderDoc(run, events, tasks, activities, live) {
   }
 }
 
+// The example loop walks through its steps while someone looks at it.
+setInterval(() => {
+  if (!stepDemo || document.hidden || !byId("doc-loop").getClientRects().length) return;
+  demoStage = (demoStage + 1) % LOOP_STAGES.length;
+  stepDemo();
+}, LOOP_STEP_MS);
+
 // Moons travel a flat ellipse around the planet canvas, half a turn apart; the far half passes behind the planet.
 (function orbitMoons() {
   const moons = [...document.querySelectorAll(".main-moons .moon")];
@@ -516,9 +495,8 @@ function renderDoc(run, events, tasks, activities, live) {
       const rx = planet.offsetWidth * 0.619, ry = planet.offsetHeight * 0.253, lean = -0.117;
       holder.style.setProperty("--orbit-x", `${rx}px`);
       holder.style.setProperty("--orbit-y", `${ry}px`);
-      const moving = cameraMotionEnabled();
       const busy = moons.some((moon) => moon.dataset.busy === "true");
-      if (moving) angle += (now - last) / 1000 * (busy ? 0.7 : 0.24);
+      angle += (now - last) / 1000 * (busy ? 0.7 : 0.24);
       moons.forEach((moon, index) => {
         const a = angle + 0.32 + index * Math.PI;  // starts with opus right, sonnet left of the planet
         const u = Math.cos(a) * rx, v = Math.sin(a) * ry;
@@ -536,28 +514,31 @@ function setFitScale(scale) {
   if (scale === fitScale) return;
   fitScale = scale;
   agentMap.dataset.fitScale = String(scale);
-  if (!cameraGoal.button) fitCamera(!reducedCameraMotion.matches);
+  if (!cameraGoal.button) fitCamera();
 }
 
 function layoutTaskStars(centers, obstacles) {
   const stars = Array.from(byId("task-stars").querySelectorAll(".task-star:not(.is-leaving)"));
   const width = mapWorld.clientWidth, height = mapWorld.clientHeight;
   const positions = new Map();
-  let scale = 1 / (1 + stars.length * .085);
+  let scale = 1 / (1 + stars.length * .04);
+  const size = Math.max(1, Math.min(1.8, Math.min(width, height) / 430));  // a large map gets larger stars
   for (const star of stars.sort((a, b) => Number(a.dataset.taskId) - Number(b.dataset.taskId))) {
     const {taskId, parentId, seat} = star.dataset;
     const parent = positions.get(parentId);
     const [x, y] = parent ? parent.end : centers.get(seat);
     const key = parentId || "seat-" + seat;
     const seed = ((Math.imul(Number(taskId), 2654435761) ^ Math.imul(Number(seat), 2246822519)) >>> 0) / 4294967296;
-    const reach = Math.max(76, Math.min(155, width * .20));
+    const reach = Math.max(76, Math.min(155 * size, width * .20));
+    // The first star of a branch stands clear of its own seat, however large that is drawn.
+    const body = obstacles.find((box) => box.model === seat), clear = parent ? 0 : (body.right - body.left) / 2 + 20 * size;
     let best, bestCost = Infinity;
     // Try stable headings around the parent. Prefer open sky over labels or an existing branch.
     for (let i = 0; i < 24; i++) {
       const phase = (seed + i * .618034) % 1;
       const turn = .82 + 1.5 * ((phase * 2) % 1);
       const angle = parent ? parent.heading + (phase < .5 ? -turn : turn) : phase * 2 * Math.PI;
-      const length = reach * (.79 + .48 * ((seed * 7.13 + i * .414214) % 1)) * (parent ? .72 : 1);
+      const length = Math.max(clear, reach * (.79 + .48 * ((seed * 7.13 + i * .414214) % 1)) * (parent ? .72 : 1));
       const dx = Math.cos(angle) * length, dy = Math.sin(angle) * length;
       const end = [x + dx, y + dy];
       let cost = i * .45 + .16 * (Math.max(0, -end[0], end[0] - width) + Math.max(0, -end[1], end[1] - height));
@@ -566,11 +547,11 @@ function layoutTaskStars(centers, obstacles) {
         for (const t of [.4, .7, 1]) {
           const px = x + t * dx, py = y + t * dy;
           const clearance = Math.max(box.left - px, px - box.right, box.top - py, py - box.bottom);
-          cost += Math.max(0, 8 - clearance) * 3;
+          cost += Math.max(0, 22 * size - clearance) * 3;
         }
       }
       for (const other of positions.values()) {
-        cost += Math.max(0, 39 - Math.hypot(end[0] - other.end[0], end[1] - other.end[1])) * 3;
+        cost += Math.max(0, 50 * size - Math.hypot(end[0] - other.end[0], end[1] - other.end[1])) * 3;
         if (other.key === key) cost += Math.max(0, Math.cos(angle - other.heading) - .30) * 140;
       }
       if (cost < bestCost) {
@@ -580,17 +561,16 @@ function layoutTaskStars(centers, obstacles) {
     }
     const {end} = best;
     positions.set(taskId, best);
-    star.querySelector(".task-link").setAttribute("d", `M ${x} ${y} L ${end[0]} ${end[1]}`);
-    star.querySelector(".task-point").setAttribute("transform", `translate(${end[0]} ${end[1]})`);
-    scale = Math.min(scale, (width / 2 - 10) / Math.max(1, Math.abs(end[0] - width / 2)),
-      (height / 2 - 10) / Math.max(1, Math.abs(end[1] - height / 2)));
+    for (const line of star.querySelectorAll(".task-link, .task-flow")) line.setAttribute("d", `M ${x} ${y} L ${end[0]} ${end[1]}`);
+    star.querySelector(".task-point").setAttribute("transform", `translate(${end[0]} ${end[1]}) scale(${size.toFixed(2)})`);
+    scale = Math.min(scale, (width / 2 - 22 * size) / Math.max(1, Math.abs(end[0] - width / 2)),
+      (height / 2 - 22 * size) / Math.max(1, Math.abs(end[1] - height / 2)));
   }
   setFitScale(Math.floor(scale * 100) / 100);
 }
 
 // Pull a star back into its seat: the branch retracts, then the star is removed.
 function recallTaskStar(star) {
-  if (!cameraMotionEnabled() || reducedCameraMotion.matches) return star.remove();
   star.classList.remove("is-entering");
   star.classList.add("is-leaving");
   const done = () => star.remove();
@@ -611,7 +591,7 @@ function renderTaskStars(tasks, recall = false) {
       Object.assign(star.dataset, {taskId: id, parentId: task.parent_id ?? "", seat: task.assignee});
       star.style.setProperty("--twinkle-delay", `-${(Math.abs(task.id) * 683) % 3400}ms`);
       star.style.setProperty("--twinkle-duration", `${2900 + Math.abs(task.id * 317) % 1700}ms`);
-      star.classList.toggle("is-entering", cameraMotionEnabled() && !reducedCameraMotion.matches);
+      star.classList.add("is-entering");
       layer.append(star);
       changed = true;
     }
@@ -1986,7 +1966,7 @@ function renderAgentMap(live) {
     const group = edge.parentElement;
     if (group.dataset.route !== route) {
       const returningFromPreview = group.dataset.route === "preview" && !preview;
-      group.classList.toggle("is-connecting", Boolean(route) && !returningFromPreview && cameraMotionEnabled());
+      group.classList.toggle("is-connecting", Boolean(route) && !returningFromPreview);
       group.dataset.route = route;
       group.dataset.linked = String(Boolean(route));
       mapNode(edge.dataset.mapEdge).dataset.linked = group.dataset.linked;
@@ -2123,11 +2103,6 @@ byId("map-preview")?.addEventListener("click", () => {
   const map = byId("agent-map"), message = byId("map-preview-status");
   if (!map) return;
   if (message) message.textContent = "시각 안내입니다. 실제 작업은 배정하지 않습니다.";
-  if (!cameraMotionEnabled()) {
-    map.dataset.previewState = "complete";
-    if (message) message.textContent = "시각 안내 완료. 실제 작업은 배정하지 않았습니다.";
-    return;
-  }
   map.dataset.previewState = "running";
   if (!state.run) fitCamera();
   let seat = 1;
@@ -2326,8 +2301,6 @@ readAgyConnection();
 void initialize();
 window.addEventListener("online", checkConnection);
 setInterval(() => {
-  // Embedded browsers can update matches before delivering a media-query change event.
-  if (!document.hidden) syncCameraMotion();
   checkConnection();
 }, 2500);
 
@@ -2364,6 +2337,14 @@ setInterval(() => {
       context.filter = `hue-rotate(${seat < 9 ? 70 : 150}deg)`;
       context.drawImage(source, 0, 0);
       art[`seat${seat}`] = tinted;
+    }
+    for (let seat = 1; seat <= 10; seat++) {
+      const dot = document.createElement("canvas"), pen = dot.getContext("2d", {willReadFrequently: true});
+      dot.width = dot.height = 1;
+      if (seat > 4) pen.filter = `hue-rotate(${seat < 9 ? 70 : 150}deg)`;
+      pen.fillStyle = rgba(LIGHTS[(seat - 1) % 4], 1);
+      pen.fillRect(0, 0, 1, 1);
+      seatLight[seat] = [...pen.getImageData(0, 0, 1, 1).data.slice(0, 3)];
     }
     // The same surface in the cool light of the loop's ball: teal at the pole, violet towards the south.
     const cool = document.createElement("canvas"), paint = cool.getContext("2d");
@@ -2541,15 +2522,103 @@ setInterval(() => {
     paintMoon[entry.id](context, width / 2, height / 2, width * 0.37, -entry.time * 0.3);
   }
   const LIGHTS = [[118, 198, 255], [255, 170, 110], [184, 150, 255], [104, 220, 232]];
+  const seatLight = {};  // filled with the pictures, so seats 5 to 10 shine in their own tint
+  // An icosahedron: the cut gem that turns in the middle of every seat star.
+  const GOLD = (1 + Math.sqrt(5)) / 2;
+  const GEM = [[-1, GOLD, 0], [1, GOLD, 0], [-1, -GOLD, 0], [1, -GOLD, 0], [0, -1, GOLD], [0, 1, GOLD], [0, -1, -GOLD], [0, 1, -GOLD], [GOLD, 0, -1], [GOLD, 0, 1], [-GOLD, 0, -1], [-GOLD, 0, 1]]
+    .map((corner) => corner.map((part) => part / Math.hypot(1, GOLD)));
+  const FACETS = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  function gem(context, x, y, radius, turn, color) {
+    const [s, c, ls, lc] = [Math.sin(turn), Math.cos(turn), Math.sin(0.5), Math.cos(0.5)];
+    const corners = GEM.map(([a, b, d]) => { const u = a * c + d * s, w = d * c - a * s; return [u, b * lc - w * ls, b * ls + w * lc]; });
+    context.lineWidth = radius * 0.035;
+    context.lineJoin = "round";
+    context.strokeStyle = "rgba(255,255,255,.5)";
+    for (const facet of FACETS) {
+      const [p, q, r] = facet.map((corner) => corners[corner]);
+      const depth = (p[2] + q[2] + r[2]) / 3;
+      if (depth <= 0) continue;
+      const lit = Math.max(0, -(p[0] + q[0] + r[0]) * 0.2 - (p[1] + q[1] + r[1]) * 0.22 + depth * 0.45);
+      context.fillStyle = rgba(color.map((part) => Math.round(Math.min(255, part * (0.62 + 0.6 * lit) + 255 * lit ** 2 * 0.55))), 0.94);
+      context.beginPath();
+      for (const [u, v] of [p, q, r]) context.lineTo(x + u * radius, y + v * radius);
+      context.closePath();
+      context.fill();
+      context.stroke();
+    }
+  }
+  // One half of a hoop that turns about its own tilted axis, with a light running along it.
+  function hoop(context, {x, y, radius, turn, tilt, color, width, front}) {
+    const flat = Math.cos(turn), lower = (Math.sin(turn) * flat > 0) === front;
+    context.save();
+    context.translate(x, y);
+    context.rotate(tilt);
+    context.strokeStyle = rgba(color, front ? 0.95 : 0.4);
+    context.lineWidth = width;
+    context.beginPath();
+    context.ellipse(0, 0, radius, radius * Math.abs(flat), 0, lower ? 0 : Math.PI, lower ? Math.PI : TAU);
+    context.stroke();
+    const at = turn * 2.3, u = Math.cos(at) * radius, v = Math.sin(at) * radius * flat;
+    if ((Math.sin(at) * Math.sin(turn) > 0) === front) {
+      glow(context, u, v, width * 5, color, 0.9);
+      context.fillStyle = "#fff";
+      context.beginPath();
+      context.arc(u, v, width * 1.1, 0, TAU);
+      context.fill();
+    }
+    context.restore();
+  }
+  // The painted globe sways while everything around and inside it is drawn afresh: rays, two hoops, the gem, waves and embers.
   function drawAstrolabe(entry, context, width, height) {
-    const kind = (Number(entry.id) - 1) % 4, light = LIGHTS[kind], busy = entry.button.dataset.motion === "working";
-    const unit = width / 156, x = 78 * unit, y = 66 * unit, pulse = 0.5 + 0.5 * Math.sin(entry.time * 2.2 + kind * 1.7);
-    glow(context, x, y, 66 * unit, light, 0.2 + 0.14 * pulse + (busy ? 0.18 : 0));
-    context.drawImage(art[`seat${entry.id}`], 0, 0, width, height);
+    const kind = (Number(entry.id) - 1) % 4, light = seatLight[entry.id], pale = light.map((part) => Math.round(part + (255 - part) * 0.55));
+    const state = entry.button.dataset.motion, busy = state === "working", time = entry.time + kind * 3.1;
+    const unit = width / 156, x = 78 * unit, y = (66 + 1.4 * Math.sin(time * 1.9)) * unit, pulse = 0.5 + 0.5 * Math.sin(time * 2.6);
+    glow(context, x, y, 64 * unit, light, 0.24 + 0.16 * pulse + (busy ? 0.2 : 0));
+    const hoops = [{radius: 55 * unit, turn: time * 1.25, tilt: 0.55 + kind * 0.4}, {radius: 49 * unit, turn: 1 - time * 1.6, tilt: -0.75 + kind * 0.4}]
+      .map((ring) => ({...ring, x, y, color: pale, width: 1.3 * unit}));
+    for (const ring of hoops) hoop(context, {...ring, front: false});
+    context.save();
+    context.translate(x, y);
+    context.rotate(0.07 * Math.sin(time * 1.1));
+    const breath = 0.95 + 0.02 * pulse;
+    context.scale(breath, breath);
+    context.drawImage(art[`seat${entry.id}`], -78 * unit, -66 * unit, width, height);
+    context.restore();
     context.globalCompositeOperation = "lighter";
-    glow(context, x, y, 24 * unit, light, 0.14 + 0.26 * pulse);
+    const rays = [8, 12, 10, 8][kind];
+    for (let i = 0; i < rays; i++) {
+      const angle = time * (kind % 2 ? -0.35 : 0.35) + i * TAU / rays, reach = (52 + 11 * Math.sin(time * 1.7 + i * 2.4)) * unit;
+      const beam = context.createLinearGradient(x, y, x + Math.cos(angle) * reach, y + Math.sin(angle) * reach);
+      beam.addColorStop(0.15, rgba(pale, busy ? 0.8 : 0.55));
+      beam.addColorStop(1, rgba(light, 0));
+      context.fillStyle = beam;
+      context.beginPath();
+      context.moveTo(x + Math.cos(angle - 0.16) * 14 * unit, y + Math.sin(angle - 0.16) * 14 * unit);
+      context.lineTo(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach);
+      context.lineTo(x + Math.cos(angle + 0.16) * 14 * unit, y + Math.sin(angle + 0.16) * 14 * unit);
+      context.fill();
+    }
+    glow(context, x, y, 30 * unit, light, 0.4 + 0.35 * pulse);
+    // Waves leave the gem; a working seat sends more of them.
+    for (let i = 0, waves = busy ? 3 : 1; i < waves; i++) {
+      const grown = (time * 0.45 + i / waves) % 1;
+      context.strokeStyle = rgba(pale, 0.7 * (1 - grown) ** 1.5);
+      context.lineWidth = 1.6 * unit * (1 - grown);
+      context.beginPath();
+      context.arc(x, y, (16 + 44 * grown) * unit, 0, TAU);
+      context.stroke();
+    }
+    for (let i = 0, embers = busy ? 16 : 8; i < embers; i++) {
+      const way = (time * 0.32 + i * 0.618) % 1, angle = i * 2.4 + way * 1.5, far = (20 + 42 * way) * unit;
+      context.fillStyle = rgba(pale, Math.sin(way * Math.PI) * 0.95);
+      context.beginPath();
+      context.arc(x + Math.cos(angle) * far, y + Math.sin(angle) * far, (0.7 + (i % 3) * 0.3) * unit, 0, TAU);
+      context.fill();
+    }
     context.globalCompositeOperation = "source-over";
-    riders(context, {x, y, rx: 64 * unit, ry: 23 * unit, tilt: 0, count: busy ? 6 : 2, turn: entry.time * 0.7 + kind, size: 0.9 * unit, color: light, hidden: 40 * unit});
+    gem(context, x, y, 15 * (0.96 + 0.07 * pulse) * unit, time * 1.5, light);
+    for (const ring of hoops) hoop(context, {...ring, front: true});
+    riders(context, {x, y, rx: 64 * unit, ry: 23 * unit, tilt: 0, count: busy ? 6 : 3, turn: time * 0.9, size: 1.1 * unit, color: light, hidden: 40 * unit});
   }
 
   function initialize() {
@@ -2580,7 +2649,7 @@ setInterval(() => {
     };
     const turnCore = (now) => {
       coreFrame = 0;
-      if (document.hidden || !cameraMotionEnabled() || !document.getElementById("loop-core")?.getClientRects().length) return;
+      if (document.hidden || !document.getElementById("loop-core")?.getClientRects().length) return;
       if (now - coreLast >= FRAME_MS) {
         coreTime += Math.min(0.25, (now - coreLast) / 1000);
         coreLast = now;
@@ -2650,25 +2719,13 @@ setInterval(() => {
       requestFrame();
     }
 
-    function syncMotion() {
-      orbitFrame = null;
-      if (cameraMotionEnabled()) {
-        requestFrame();
-      } else {
-        window.clearTimeout(timer);
-        timer = 0;
-        if (entries.some((entry) => (entry.inView || detailInView && entry.id === view.target) && entry.revision !== revision)) requestFrame();
-      }
-    }
-
     function tick(now) {
       frame = 0;
       if (document.hidden) return;
-      const animate = cameraMotionEnabled();
       const selection = entries.find(({id}) => id === view.target);
       const visible = entries.filter((entry) =>
         (entry.inView || detailInView && entry === selection) && entry.canvas.clientWidth && entry.canvas.clientHeight);
-      if (!animate || !visible.some(({id}) => id === "main")) orbitFrame = null;
+      if (!visible.some(({id}) => id === "main")) orbitFrame = null;
       if (!visible.length) return;
       if (now - lastFrame < FRAME_MS && visible.every((entry) => entry.canvas.dataset.rendered)) {
         if (!timer) timer = window.setTimeout(() => { timer = 0; requestFrame(); }, FRAME_MS - (now - lastFrame));
@@ -2677,14 +2734,14 @@ setInterval(() => {
       lastFrame = now;
       const started = performance.now();
       // Always update the focused model first. The others keep their turn under load.
-      const due = visible.filter((entry) => entry.revision !== revision || animate && now - entry.last >= FRAME_MS)
+      const due = visible.filter((entry) => entry.revision !== revision || now - entry.last >= FRAME_MS)
         .sort((a, b) => (a.last - (a.id === view.target ? 12 : 0)) - (b.last - (b.id === view.target ? 12 : 0)));
       for (const entry of due) {
         const elapsed = Math.min(0.25, (now - entry.last) / 1000);
-        if (animate && Number.isFinite(entry.last)) {
+        if (Number.isFinite(entry.last)) {
           entry.time += elapsed * (SPEED[entry.button.dataset.motion] || WAITING) * (entry.id === view.target ? 1.12 : 1);
         }
-        if (animate && entry.id === "main") {
+        if (entry.id === "main") {
           if (orbitFrame !== null) orbitTime += (now - orbitFrame) / 1000;
           orbitFrame = now;
         }
@@ -2694,9 +2751,7 @@ setInterval(() => {
         if (entry === selection) renderDetail(entry);
         if (performance.now() - started > 20) break;
       }
-      if (animate || visible.some((entry) => entry.revision !== revision)) {
-        if (!timer) timer = window.setTimeout(() => { timer = 0; requestFrame(); }, Math.max(0, FRAME_MS - (performance.now() - now)));
-      }
+      if (!timer) timer = window.setTimeout(() => { timer = 0; requestFrame(); }, Math.max(0, FRAME_MS - (performance.now() - now)));
     }
 
     if (typeof IntersectionObserver !== "undefined") {
@@ -2741,7 +2796,6 @@ setInterval(() => {
       view = cameraView;
       redraw();
     });
-    window.addEventListener("flowroom-motion", syncMotion);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         window.cancelAnimationFrame(frame);

@@ -354,10 +354,6 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
 .workflow-steps > li[data-state=done]::after { transform: scaleX(1); }
 .workflow-steps > li[data-state=done]:has(+ li[data-state=current])::after { animation: step-connector 420ms ease-out; }
 @keyframes step-connector { from { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .workflow-steps > li:not(:last-child)::after,
-  .workflow-steps > li[data-state=done]:has(+ li[data-state=current])::after { animation: none; transition: none; }
-}
 .next-band { display: flex; gap: 9px; align-items: baseline; }
 .next-band strong { flex: none; color: var(--primary-deep); font-size: .8rem; }
 .next-band p { font-size: .85rem; overflow-wrap: anywhere; }
@@ -594,17 +590,18 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
   filter: drop-shadow(0 0 2px var(--branch-light));
   opacity: 0;
 }
-#agent-map:not([data-motion-enabled=false]) .constellation.is-connecting > .constellation-trace {
+#agent-map .constellation.is-connecting > .constellation-trace {
   animation: constellation-trace 820ms linear both;
 }
-.task-star { --task-star-color: var(--muted); }
+.task-star { --task-star-color: #a8660a; }
+html:not([data-theme=light]) .task-star:not([data-status=claimed], [data-status=done], [data-status=expired]) { --task-star-color: #ffc861; }
 .task-star[data-status=claimed] { --task-star-color: var(--primary); }
 .task-star[data-status=done] { --task-star-color: var(--success); }
 .task-star[data-status=expired] { --task-star-color: var(--error); }
 .task-link {
   fill: none;
   stroke: var(--task-star-color);
-  stroke-width: 1px;
+  stroke-width: 2.2px;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
   opacity: .8;
@@ -616,34 +613,49 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
   stroke-width: .75px;
   vector-effect: non-scaling-stroke;
 }
-.task-star[data-status=claimed] .task-spark { filter: drop-shadow(0 0 2px var(--task-star-color)); }
-@media (prefers-reduced-motion: no-preference) {
-  #agent-map:not([data-motion-enabled=false]) .map-grid::after { transition: opacity 520ms ease-out; }
-  #agent-map:not([data-motion-enabled=false]) .map-canvas[data-has-tasks=true] .map-world::before {
-    animation: sky-star-shimmer 9.4s ease-in-out -3.2s infinite;
-  }
-  #agent-map:not([data-motion-enabled=false]) .task-spark {
-    animation: task-star-twinkle var(--twinkle-duration, 5s) ease-in-out var(--twinkle-delay, 0ms) infinite;
-  }
-  #agent-map:not([data-motion-enabled=false]) .task-star.is-entering .task-link {
-    stroke-dasharray: 1 1;
-    animation: task-link-draw 460ms ease-out var(--task-star-delay, 0ms) both;
-  }
-  #agent-map:not([data-motion-enabled=false]) .task-star.is-entering .task-point {
-    animation: task-star-arrival 280ms ease-out calc(var(--task-star-delay, 0ms) + 220ms) both;
-  }
-  /* Recalled when the run ends: the star fades, then its branch retracts into the seat. */
-  #agent-map:not([data-motion-enabled=false]) .task-star.is-leaving .task-point {
-    animation: task-star-arrival 220ms ease-in reverse both;
-  }
-  #agent-map:not([data-motion-enabled=false]) .task-star.is-leaving .task-link {
-    stroke-dasharray: 1 1;
-    animation: task-link-draw 460ms ease-in 160ms reverse both;
-  }
+html:not([data-theme=light]) .task-spark { fill: color-mix(in srgb, var(--task-star-color) 25%, white); stroke: none; }
+.task-spark { filter: drop-shadow(0 0 5px var(--task-star-color)); }
+.task-halo { fill: var(--task-star-color); opacity: .34; filter: blur(3px); }
+.task-wave { fill: none; stroke: var(--task-star-color); stroke-width: 2px; opacity: 0; animation: task-wave 1.5s ease-out 3; }
+.task-star[data-status=claimed] .task-wave { animation-iteration-count: infinite; }
+/* A light runs from the agent to each star it opened, until that work is over. */
+.task-flow { fill: none; stroke: #fff; stroke-width: 3px; stroke-linecap: round; stroke-dasharray: .1 1.1; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px var(--task-star-color)); animation: task-flow 1.8s ease-in-out infinite; }
+html[data-theme=light] .task-flow { stroke: var(--task-star-color); }
+.task-star:is([data-status=done], [data-status=expired], .is-leaving) :is(.task-flow, .task-wave) { display: none; }
+/* The small stars of the drawing step back, so that only real work shines. */
+.map-canvas[data-has-tasks=true] .constellation-side { opacity: .25; }
+.map-canvas[data-has-tasks=true] .constellation-sparks { opacity: .4; }
+@keyframes task-flow { from { stroke-dashoffset: .1; } to { stroke-dashoffset: -1; } }
+@keyframes task-wave { from { transform: scale(.3); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+@keyframes task-star-pop { from { transform: scale(.1) rotate(-90deg); } }
+#agent-map .map-grid::after { transition: opacity 520ms ease-out; }
+#agent-map .map-canvas[data-has-tasks=true] .map-world::before {
+  animation: sky-star-shimmer 9.4s ease-in-out -3.2s infinite;
+}
+#agent-map .task-spark {
+  animation: task-star-twinkle var(--twinkle-duration, 5s) ease-in-out var(--twinkle-delay, 0ms) infinite;
+}
+#agent-map .task-star.is-entering .task-link {
+  stroke-dasharray: 1 1;
+  animation: task-link-draw 460ms ease-out var(--task-star-delay, 0ms) both;
+}
+#agent-map .task-star.is-entering .task-spark {
+  animation: task-star-pop 600ms cubic-bezier(.2, .9, .3, 1) var(--task-star-delay, 0ms) both, task-star-twinkle var(--twinkle-duration, 5s) ease-in-out var(--twinkle-delay, 0ms) infinite;
+}
+#agent-map .task-star.is-entering .task-point {
+  animation: task-star-arrival 280ms ease-out calc(var(--task-star-delay, 0ms) + 220ms) both;
+}
+/* Recalled when the run ends: the star fades, then its branch retracts into the seat. */
+#agent-map .task-star.is-leaving .task-point {
+  animation: task-star-arrival 220ms ease-in reverse both;
+}
+#agent-map .task-star.is-leaving .task-link {
+  stroke-dasharray: 1 1;
+  animation: task-link-draw 460ms ease-in 160ms reverse both;
 }
 @keyframes task-link-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes task-star-arrival { from { opacity: 0; } to { opacity: 1; } }
-@keyframes task-star-twinkle { 0%, 100% { opacity: .86; } 43% { opacity: 1; } 71% { opacity: .68; } }
+@keyframes task-star-twinkle { 0%, 100% { scale: .94; } 43% { scale: 1.06; } 71% { scale: .86; } }
 @keyframes sky-star-shimmer {
   0%, 100% { opacity: calc(var(--sky-opacity, .42) * .17); }
   39% { opacity: calc(var(--sky-opacity, .42) * .37); }
@@ -874,9 +886,6 @@ button[type=submit]:active:not(:disabled), #map-preview:active:not(:disabled), .
   .workflow-steps .step-name { font-size: .72rem; }
   .event-id { margin-left: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
-}
 
 .symbol-library { position: absolute; top: 0; left: 0; pointer-events: none; }
 .brand-glyph {
@@ -1051,7 +1060,6 @@ html:not([data-theme=light]) .map-node[data-linked=true]:not(.seat-node[data-mot
 }
 html:not([data-theme=light]) .composer { box-shadow: 0 18px 36px #0009; }
 html:not([data-theme=light]) .map-camera-controls { box-shadow: 0 3px 9px #0006; }
-html:not([data-theme=light]) #map-motion-toggle[aria-pressed=true]::before { background: var(--muted); border-color: var(--muted); }
 
 @media (min-width: 901px) {
   .map-inspector { max-height: clamp(456px, 37vw, 548px); overflow: auto; }
@@ -1091,12 +1099,6 @@ html:not([data-theme=light]) #map-motion-toggle[aria-pressed=true]::before { bac
   .node-motion { top: 3px; right: 3px; width: 13px; }
   .node-copy .node-motion { top: 5px; width: 10px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .01ms !important; }
-  .node-motion i, .node-motion::before, #agent-map[data-preview-state=running] #map-preview::after { animation: none !important; }
-  #agent-map:not([data-motion-enabled=true]) .constellation.is-connecting > .constellation-trace { animation: none; }
-}
-#agent-map[data-motion-enabled=false][data-preview-state=running] #map-preview::after { animation: none; opacity: 0; }
 
 .map-camera-controls {
   display: flex;
@@ -1214,10 +1216,6 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 @media (max-width: 430px) {
   #theme-palette { width: min(8rem, 31vw); min-height: 31px; font-size: .74rem; }
 }
-#map-motion-toggle { border-left: 1px solid var(--line); padding-inline: 7px; }
-#map-motion-toggle::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 4px; border: 1px solid currentColor; border-radius: 50%; }
-#map-motion-toggle { display: inline-flex; align-items: center; }
-#map-motion-toggle[aria-pressed=true]::before { background: var(--success); border-color: var(--success); }
 
 @media (max-width: 690px) {
   :root { --mobile-gutter: 14px; }
@@ -1268,7 +1266,7 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
     border-radius: 0;
   }
   html .map-viewport .map-camera-controls { box-shadow: none; }
-  .map-camera-controls :is(#map-fit, #map-motion-toggle, .inspect-jump) { padding-inline: 7px; border-left: 0; }
+  .map-camera-controls :is(#map-fit, .inspect-jump) { padding-inline: 7px; border-left: 0; }
 }
 @media (max-width: 430px) {
   :root { --mobile-gutter: 10px; }
@@ -1277,7 +1275,6 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
   html[data-theme=light] .header-actions .connection { flex: 1 0 100%; order: 1; justify-content: flex-end; }
   .map-camera-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .map-camera-controls > output { line-height: 44px; }
-  .map-camera-controls #map-motion-toggle { justify-content: center; }
 }
 @media (min-width: 520px) and (max-width: 690px) and (max-height: 480px) and (orientation: landscape) {
   .map-canvas { --stage-height: 330px; }
@@ -1311,7 +1308,6 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) .seat-node { width: clamp(80px, 14cqw, 128px); }
 .main-node[data-welcome] > .agent-model { animation: main-welcome 1.2s ease; }
 @keyframes main-welcome { 40% { filter: brightness(1.35) drop-shadow(0 0 18px var(--node-glow, var(--primary))); } }
-@media (prefers-reduced-motion: reduce) { .map-canvas .seat-node, .constellation { transition: none; } .main-node[data-welcome] > .agent-model { animation: none; } }
 
 /* Main's sub-agents circle the planet on a flat ring-like ellipse (moved by script), staying clear of the seat stars;
    their status sits as chips under Main's name tag so no label ever crosses a star or another tag. */
@@ -1365,7 +1361,6 @@ html[data-palette] .constellation:not([data-linked=true]) > [data-map-edge][data
 .doc-loop .runner { fill: var(--primary); }
 .doc-loop .hub text { fill: var(--ink); }
 @keyframes doc-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .doc-loop .ring, .doc-loop .hub-ring { animation: none; } }
 .doc-panels { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 10px; }
 .doc-panel { padding: 10px 12px; display: grid; gap: 6px; align-content: start; }
 .doc-panel h3 { font-weight: 600; }
@@ -1471,9 +1466,8 @@ html:not([data-theme=light]) .constellation-star { fill: #fff; stroke: none; }
 .constellation-flow { fill: none; stroke: #fff; stroke-width: 2.6px; stroke-linecap: round; stroke-dasharray: .035 .465; vector-effect: non-scaling-stroke; opacity: 0; filter: drop-shadow(0 0 4px var(--branch-light)); }
 /* Pulses run toward Main. In a live room they show only on seats that report work. */
 #public-map-slot .constellation:not([data-present=false]) > .constellation-flow, .constellation[data-linked=true] > .constellation-flow { opacity: .95; }
-@media (prefers-reduced-motion: no-preference) { #agent-map:not([data-motion-enabled=false]) .constellation-flow { animation: route-flow 2.6s linear infinite; } }
+#agent-map .constellation-flow { animation: route-flow 2.6s linear infinite; }
 @keyframes route-flow { to { stroke-dashoffset: .5; } }
-#agent-map[data-motion-enabled=false] .constellation-flow { opacity: 0 !important; }
 .main-moons::before { content: ""; position: absolute; width: calc(var(--orbit-x, 0px) * 2); height: calc(var(--orbit-y, 0px) * 2); transform: translate(-50%, -50%); border: 1px solid #9cc9ff66; border-radius: 50%; }
 .main-moons { z-index: -1; }
 .moon { width: clamp(34px, 11cqh, 74px); }
@@ -1481,14 +1475,19 @@ html:not([data-theme=light]) .constellation-star { fill: #fff; stroke: none; }
 /* Nodes. --u is one pixel of the design (its map is 1134 x 512), so stars, planet and name cards keep their proportions.
    The seats are drawn smaller than in the design so that the planet stays the largest body. */
 .map-canvas { container-type: size; }
-.map-canvas [data-map-node] { --u: calc(min(.0882cqw, .1953cqh) * var(--crowd, 1)); width: calc(110 * var(--u)); }
+.map-canvas [data-map-node] { --u: calc(min(.0882cqw, .1953cqh) * var(--crowd, 1)); width: calc(172 * var(--u)); }
 .map-canvas [data-map-node=main] { width: calc(335 * var(--u)); left: 49.2%; top: 46.5%; }
 .map-canvas:is([data-seat-count="5"], [data-seat-count="6"]) { --crowd: .7; }
 .map-canvas:is([data-seat-count="5"], [data-seat-count="6"]) [data-map-node=main] { --crowd: .85; }
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) { --crowd: .62; }
 .map-canvas:is([data-seat-count="7"], [data-seat-count="8"], [data-seat-count="9"], [data-seat-count="10"]) [data-map-node=main] { --crowd: .8; }
-.map-node > .agent-model { justify-self: center; width: calc(110 * var(--u)); aspect-ratio: 156 / 132; transform: none; transition: filter .25s ease; }
+.map-node > .agent-model { justify-self: center; width: calc(172 * var(--u)); aspect-ratio: 156 / 132; transform: none; transition: filter .25s ease; }
 .main-node > .agent-model { width: calc(335 * var(--u)); aspect-ratio: 310 / 190; }
+/* A phone has less room around Main, and from five seats on none to spare. */
+@media (max-width: 690px) {
+  .map-canvas .seat-node > .agent-model { width: calc(138 * var(--u)); }
+  .map-canvas:not([data-seat-count="1"], [data-seat-count="2"], [data-seat-count="3"], [data-seat-count="4"]) .seat-node > .agent-model { width: calc(110 * var(--u)); }
+}
 .moon, .moon[data-moon] { width: calc(48 * var(--u)); }
 .moon > .moon-model { aspect-ratio: 1; }
 .map-canvas .map-node .node-copy { width: calc(104 * var(--u)); min-width: 5.8rem; max-width: none; gap: calc(1 * var(--u)); margin: 0; padding: calc(4 * var(--u)) calc(5 * var(--u)) calc(5 * var(--u)); border: 1px solid var(--card-line, var(--line)); border-radius: calc(7 * var(--u)); }
@@ -1507,8 +1506,6 @@ html:not([data-theme=light]) .constellation-star { fill: #fff; stroke: none; }
 .map-canvas .map-node .node-motion { display: none; }
 .map-canvas .map-node[data-motion=thinking] [data-node-status]::before { content: "•••"; margin-right: .35em; font-size: .8em; letter-spacing: .5px; }
 .map-canvas .map-node[data-motion=working] [data-node-status]::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .4em; vertical-align: -.06em; border: .16em dotted currentColor; border-radius: 50%; animation: doc-spin 2.6s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .map-canvas .map-node [data-node-status]::before { animation: none !important; } }
-#agent-map[data-motion-enabled=false] .map-node [data-node-status]::before { animation: none !important; }
 .map-canvas .seat-node .node-copy :is(strong, small, .node-member) { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-canvas .moon-chips { flex-wrap: nowrap; gap: calc(6 * var(--u)); margin-top: calc(3 * var(--u)); }
 .map-canvas .moon-chips i { font-size: max(10.5px, 8.6 * var(--u)); padding: calc(.5 * var(--u)) calc(6 * var(--u)); }
@@ -1566,9 +1563,6 @@ html[data-theme=light] .doc-loop .arrow { fill: var(--primary); }
 html:not([data-theme=light]) .doc-loop .stage rect { fill: #111a30e6; stroke: #4a5c7e; }
 html:not([data-theme=light]) .doc-loop .stage[data-on=true] rect { fill: color-mix(in srgb, var(--stage) 22%, #0d1529); stroke: var(--stage); filter: drop-shadow(0 0 7px var(--stage)); }
 html:not([data-theme=light]) .doc-panel pre { padding: .6rem .7rem; border: 1px solid #22d3ee40; border-radius: 8px; background: #060a16b3; color: #a5f3fc; }
-@media (prefers-reduced-motion: reduce) { .doc-loop .runner, .doc-model::after { animation: none !important; } .doc-loop .runner { display: none; } }
-#agent-map[data-motion-enabled=false] .doc-model::after { animation: none; }
-#agent-map[data-motion-enabled=false] .doc-loop .runner { display: none; }
 
 /* Readable sizes at a distance: nothing in the working views goes below 12px. */
 .metric :is(h3, [data-note]), .map-legend, #map-context, .rail .muted, .rail .message, .seat small, .run-button small, .event-meta, .event-id, .event-facts, .detail-heading span, .detail-list small, .doc-chip, .map-camera-controls button, #map-zoom-level, .filter-label, .workflow-steps .step-name, .inspector-kicker, #map-detail-status, .demo-stage small, .handoff dt { font-size: .82rem; }
@@ -1742,11 +1736,15 @@ html:not([data-theme=light]) .doc-model { border-color: color-mix(in srgb, var(-
 #builder-gauge { height: max(3px, 2.6 * var(--r)); }
 .doc-loop { min-height: 0; grid-template-rows: minmax(0, 1fr) auto; gap: calc(3 * var(--r)); }
 .doc-loop svg { width: 100%; height: 100%; max-height: none; min-height: 0; }
-.doc-loop figcaption { font-size: max(13px, 11 * var(--r)); }
+#doc-loop-caption { font-size: max(15px, 13 * var(--r)); text-align: center; }
 .doc-loop svg text { font-family: inherit; }
 .doc-loop .ring { stroke: #cfe6ff; stroke-width: 1.7; filter: drop-shadow(0 0 2.5px #4a9dff); }
 .doc-loop .arrow { fill: #b9dcff; }
-.doc-loop .runner { stroke-width: 2.2; }
+.doc-loop .runner { stroke-width: 2.2; opacity: .45; }
+.doc-loop .runner[data-on=true] { opacity: 1; stroke-width: 4.5; stroke-dasharray: .2 1.2; filter: drop-shadow(0 0 5px #7cc4ff); animation: loop-pass 3.2s ease-in-out infinite; }
+@keyframes loop-pass { from { stroke-dashoffset: .2; } to { stroke-dashoffset: -1; } }
+.doc-loop .stage[data-on=true] rect { animation: stage-on .7s ease-out; }
+@keyframes stage-on { from { stroke-width: 6; filter: drop-shadow(0 0 16px #9cc6ff); } }
 .doc-loop .loop-dashes { fill: none; stroke: #b8c6de; stroke-width: 1.1; stroke-dasharray: 5 4; opacity: .55; }
 .doc-loop #loop-core { display: block; width: 172px; height: 112px; }
 .doc-loop .hub text { stroke-width: 2px; }
