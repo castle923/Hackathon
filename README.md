@@ -1,6 +1,6 @@
 # Flowroom · 해커톤 협업방
 
-팀원(최대 10명)이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 연결된 Builder 좌석 전원에게 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.5 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
+팀원(최대 10명)이 각자의 Gemini CLI로 주제를 보내면 집에 둔 호스트 PC의 **Main Agent**가 주제를 하나의 명세로 병합합니다. Main은 같은 주제를 연결된 Builder 좌석 전원에게 동시에 나눠 주고, 자기 하위 에이전트로도 같은 주제를 구현·시험합니다. 각 Builder는 자기 하위 에이전트(Claude Opus 5.6 또는 Codex)로 작업해 결과를 Main에게 제출하고, Main은 모든 결과를 비교해 확정하거나 고칠 점을 적어 다시 배포합니다. 이 문서가 저장소의 유일한 안내서이며, 팀원 ZIP의 `README.md`도 이 파일입니다.
 
 **[팀원용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/team-antigravity.zip)** · **[호스트용 ZIP 다운로드](https://raw.githubusercontent.com/castle923/Hackathon/main/downloads/flowroom-host.zip)**
 
@@ -15,7 +15,7 @@
                                              │ ② 같은 명세를 Builder 1~N에게 각자 폴더(builder-N/)로 배정
                                              │    + Main 하위 에이전트(opus-worker·sonnet-coder)가 workspace/에서 기준 구현
                                              ▼
-                 Builder 1~N (Claude Opus 5.5 또는 Codex, 각자 하위 에이전트 병렬) → room_submit
+                 Builder 1~N (Claude Opus 5.6 또는 Codex, 각자 하위 에이전트 병렬) → room_submit
                                              ▼
                  Builder 상호 검토 (좌석 1→2→…→N→1, peer_review) → 의견 반영해 개선·재제출
                                              ▼
@@ -30,8 +30,8 @@
 
 | 자리 | 누가 | 하는 일 |
 |---|---|---|
-| Main (seat 0) | 호스트 PC의 Claude Code | 설계·판정은 Fable 5.2, 분석·시험·비교는 하위 에이전트 `opus-worker`(Opus 5.5), 코드 작성은 `sonnet-coder`(Sonnet 5.5). 주제 병합, 배정, 비교, 재배포, 최종 판정. |
-| 1~10번 좌석 | 팀원 각자의 노트북 | 모두 Builder입니다(최대 10석). Gemini CLI는 주제를 보내는 역할만 하고, 실제 작업은 러너가 실행하는 Claude Code(Opus 5.5) 또는 Codex가 MCP로 합니다. |
+| Main (seat 0) | 호스트 PC의 Claude Code | 설계·판정은 Fable 5.2, 분석·시험·비교는 하위 에이전트 `opus-worker`(Opus 5.6), 코드 작성은 `sonnet-coder`(Sonnet 5.6). 주제 병합, 배정, 비교, 재배포, 최종 판정. |
+| 1~10번 좌석 | 팀원 각자의 노트북 | 모두 Builder입니다(최대 10석). Gemini CLI는 주제를 보내는 역할만 하고, 실제 작업은 러너가 실행하는 Claude Code(Opus 5.6) 또는 Codex가 MCP로 합니다. |
 
 ## 2. 작업 흐름 규칙
 
@@ -78,7 +78,7 @@
 - **주소 고정**: ngrok 대시보드 **Domains**에서 무료 개발 도메인을 받아 두지 않으면 호스트를 다시 켤 때마다 주소가 바뀝니다(`xxxx-<공인IP>.ngrok-free.app` 형식). 도메인을 받았다면 그 주소를 `src\.room-state\managed-share.origin`에 한 줄로 적어 두면 항상 같은 주소로 열립니다.
 - **결과물 GitHub 자동 업로드**: `--publish-remote <저장소 주소>`를 주면 Main이 채택(accepted)한 실행마다 결과물을 그 저장소의 `test/run-N/`에 올리고 PR을 만들어 바로 병합합니다(`publish_results.py`). 내용은 `README.md`(명세·작업·상호 검토·판정·기록), `result/`(Main 통합본), `builders/`(Builder 제출본)입니다. 개발용 작업 사본은 건드리지 않고 `%USERPROFILE%\Flowroom\publish\repo` 전용 사본을 씁니다. 호스트 PC에 `gh`(GitHub CLI) 로그인이 필요하며, 진행 상태는 대시보드 결과 영역에 "GitHub main 병합됨"처럼 표시됩니다. PR 생성이나 병합 중에 실패하면 1분 뒤 다시 시도하며, 이미 열린 PR은 새로 만들지 않고 이어서 병합하고 이미 병합된 PR은 완료로 기록합니다. 직접 내보내려면 `py -3 src\export_run.py <실행 번호> test\run-<번호>`.
 - **Main 연결**은 자동입니다. `main` 프로필이 없거나 무효이면 호스트 DB에서 일회용 Main 코드를 발급해 바로 페어링하고, 지시문 `CLAUDE.md`, 하위 에이전트 정의 `.claude\agents\`, 작업 폴더 `workspace\`를 준비합니다. Claude Code는 이 PC에서 한 번 로그인해 두어야 합니다. Main은 승인 질문 없이 실행됩니다(`bypassPermissions`).
-- **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.5로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
+- **사용량 한도**: Main이 Claude 사용량 한도에 걸리면 러너가 Sonnet 5.6으로 바꿔 계속 진행합니다. 환경 변수 `FLOWROOM_NOTIFY_URL`에 본인 휴대폰 알림 주소(예: 본인 ntfy 토픽 HTTPS 주소)를 넣어 두면 그 주소로 알림을 보냅니다. 알림을 받으면 claude.ai → 설정 → 사용량 → **제한 초기화**에서 **무료로 초기화**를 직접 누릅니다. 이 버튼은 자동으로 누르지 않습니다.
 - 집에 두고 가는 PC는 절전 해제, Windows 업데이트 자동 재시작 연기, 원격 확인 수단(Parsec 등)을 미리 준비합니다.
 - 필요 없는 구성 요소는 `--no-lan`, `--no-share`, `--no-main`으로 끕니다.
 - **행사 날짜**: `--event-date YYYY-MM-DD`를 붙이면 상호 검토 생략·판정 마감·제출 동결 시각 규칙이 그날에만 적용됩니다. 전날 저녁 리허설이 당일과 같은 흐름으로 돌게 하려면 바탕화면 아이콘 명령에도 행사 날짜를 넣어 둡니다.
@@ -170,8 +170,8 @@ py -3 -B -m unittest discover -s tests -t .
 ## 8. 현재 상태 (2026-12-04)
 
 **동작**
-- 좌석은 최대 10석이고 모두 Builder입니다(4석 방의 기존 DB도 자동으로 10석으로 넓혀지며 멤버는 유지됩니다). Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.5, 하위 에이전트 병렬) 또는 Codex가 합니다.
-- Main은 Fable 5.2로 설계·판정하고 하위 에이전트 `opus-worker`(Opus 5.5)·`sonnet-coder`(Sonnet 5.5)로 기준 구현·시험·비교를 합니다. Tester·Reviewer 좌석 없이 Main이 직접 판정합니다(연결된 Tester·Reviewer가 있으면 그 보고도 판정에 반영됩니다).
+- 좌석은 최대 10석이고 모두 Builder입니다(4석 방의 기존 DB도 자동으로 10석으로 넓혀지며 멤버는 유지됩니다). Gemini CLI는 주제 전달만 하고, Builder 작업은 Claude Code(Opus 5.6, 하위 에이전트 병렬) 또는 Codex가 합니다.
+- Main은 Fable 5.2로 설계·판정하고 하위 에이전트 `opus-worker`(Opus 5.6)·`sonnet-coder`(Sonnet 5.6)로 기준 구현·시험·비교를 합니다. Tester·Reviewer 좌석 없이 Main이 직접 판정합니다(연결된 Tester·Reviewer가 있으면 그 보고도 판정에 반영됩니다).
 - Builder 상호 검토(서로의 결과물 실행·의견 → 개선·재제출)와 Main 통합본 하나만 결과물로 내는 흐름을 넣었습니다(엔진 시험으로 확인, 실제 방 종단 시험은 아직).
 - Builder 한 차례당 MCP 20회 한도, 차례당 15분(Main 20분) 제한과 1회 재시도, 17:00 제출 동결, 사용량 한도 시 Sonnet 전환과 선택형 알림을 넣었습니다.
 - 대시보드: 문서 인포그래픽 틀(상단 문서 머리줄·제목, 모델 카드 3장, 도는 루프 흐름도, 하단 OUTPUT·TOOLS·RULES)을 씌우고, 안쪽 에이전트 맵(Gemini 별·Main 행성)은 그대로 둡니다. 별은 미리 떠 있지 않고 팀원이 좌석에 연결될 때마다 떠올라 Main 주위에 고르게 자리 잡으며, 연결이 끊기면 사라집니다.

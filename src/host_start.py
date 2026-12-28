@@ -26,11 +26,11 @@ MAIN_TOOLS = ['room_read', 'room_next', 'room_wait', 'room_activity', 'room_ask'
               'room_main_put']
 MAIN_TIMEOUT = 1200  # one main turn (design or comparison with sub-agents) is cut after 20 minutes and retried once
 MAIN_MODEL = 'claude-fable-5-2'  # design and judging
-MAIN_FALLBACK_MODEL = 'claude-sonnet-5-5'  # used when the plan's 5-hour limit is hit, until the host resets it
+MAIN_FALLBACK_MODEL = 'claude-sonnet-5-6'  # used when the plan's 5-hour limit is hit, until the host resets it
 MAIN_LOCAL_TOOLS = ['Agent', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'WebSearch', 'WebFetch']
 SUB_AGENTS = {
-    'opus-worker': ('claude-opus-5-5', '분석·설계 검토·시험·비교를 맡는 하위 에이전트. Builder 제출물을 실행해 보고 요구사항·심사 기준과의 차이를 보고한다. 프로세스는 자기가 띄운 것만 그 PID로 끄고, 프로그램 이름으로 일괄 종료하지 않는다.'),
-    'sonnet-coder': ('claude-sonnet-5-5', '코드 작성·수정을 빠르게 맡는 하위 에이전트. workspace/ 안에서만 파일을 만들고 실행 결과를 함께 보고한다. 프로세스는 자기가 띄운 것만 그 PID로 끄고, 프로그램 이름으로 일괄 종료하지 않는다.'),
+    'opus-worker': ('claude-opus-5-6', '분석·설계 검토·시험·비교를 맡는 하위 에이전트. Builder 제출물을 실행해 보고 요구사항·심사 기준과의 차이를 보고한다. 프로세스는 자기가 띄운 것만 그 PID로 끄고, 프로그램 이름으로 일괄 종료하지 않는다.'),
+    'sonnet-coder': ('claude-sonnet-5-6', '코드 작성·수정을 빠르게 맡는 하위 에이전트. workspace/ 안에서만 파일을 만들고 실행 결과를 함께 보고한다. 프로세스는 자기가 띄운 것만 그 PID로 끄고, 프로그램 이름으로 일괄 종료하지 않는다.'),
 }
 RESTART_DELAY = 10
 
@@ -111,7 +111,7 @@ MAIN_INSTRUCTIONS = """# Flowroom Main Agent v4
 4. 작업은 멈추지 않는다. 승인 창이나 입력 대기에 머물지 말고, 막히면 다른 방법(다른 라이브러리, 기능 축소, 목업)을 고른다.
    Builder가 `room_ask`로 넘긴 문제는 해결책을 정해 재배정한다. 사람만 할 수 있는 일만 `room_ask`로 호스트에게 남긴다.
    `room_ask`는 기록만 남기고 멈추지 않는다. 호스트 답변을 기다리지 말고 스스로 판단해 같은 차례를 끝까지 진행하고, 답변이 오면 다음 차례에 반영한다.
-5. 하위 에이전트 모델: 설계·판정은 나(Fable), 분석·시험·비교는 `opus-worker`(Opus 5.5), 코드 작성은 `sonnet-coder`(Sonnet 5.5).
+5. 하위 에이전트 모델: 설계·판정은 나(Fable), 분석·시험·비교는 `opus-worker`(Opus 5.6), 코드 작성은 `sonnet-coder`(Sonnet 5.6).
 6. 프로세스는 나와 하위 에이전트가 띄운 것만 그 PID로 끈다. `taskkill /IM python.exe`, `taskkill /F /IM node.exe`, `Stop-Process -Name`,
    `pkill`·`killall`처럼 프로그램 이름으로 끄지 않는다. 이 PC의 방 서버·러너·브리지도 Python이라 함께 꺼져 방 전체가 멈춘다.
    시험용 서버는 띄울 때 PID를 기록하거나(`Start-Process -PassThru`의 Id, `$!`) 쓰지 않는 포트를 골라 쓰고, 끝나면 그 PID만 끈다.
