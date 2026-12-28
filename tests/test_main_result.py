@@ -1,5 +1,7 @@
+from contextlib import closing
 import itertools
 from pathlib import Path
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -59,6 +61,38 @@ class MainSingleResultTest(unittest.TestCase):
         self.call(MAIN, 'decide', guard=True, artifact=digest, refs=[], verdict='accepted', sentences=ONE)
         self.assertEqual(self.artifacts.release_files(self.rid, digest), project)
 
+
+    def presence(self, seen):
+        with closing(sqlite3.connect(self.engine.db_path)) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS runner_presence(run_id INTEGER, seat INTEGER, role TEXT, provider TEXT, state TEXT, last_seen REAL, PRIMARY KEY(run_id,seat,role,provider))')
+            db.execute("INSERT OR REPLACE INTO runner_presence VALUES(?,1,'builder','claude','idle',?)", (self.rid, seen))
+
+    def turn(self):
+        job = self.engine.call(*MAIN, 'runner_next', {'run_id': self.rid})
+        return job['action_key'].split(':')[6] if job['runnable'] else None
+
+    def test_main_finishes_alone_when_no_builder_is_connected(self):
+        self.presence(time.time())
+        self.assertEqual(self.turn(), 'delegate')  # a builder runner is reporting: work goes to it
+        self.presence(time.time() - engine.SILENT_SECONDS - 1)
+        self.assertEqual(self.turn(), 'reference')
+        first = self.put(MAIN, 'main_put', files={'answer.txt': 'draft'})['artifact']
+        with self.assertRaises(RuntimeError):
+            self.call(MAIN, 'candidate', guard=True, artifact=first)  # its own build must be reported first
+        self.call(MAIN, 'post', kind='reference', sentences=ONE, refs=[])
+        self.assertEqual(self.turn(), 'candidate')
+        self.call(MAIN, 'candidate', guard=True, artifact=first)
+        self.assertEqual(self.turn(), 'decide')
+        self.call(MAIN, 'revise', task_ids=[])
+        self.assertEqual(self.turn(), 'reference')
+        self.call(MAIN, 'post', kind='reference', sentences=ONE, refs=[])
+        self.presence(time.time())
+        self.assertEqual(self.turn(), 'delegate')  # a builder that joins before the candidate gets work
+        self.presence(time.time() - engine.SILENT_SECONDS - 1)
+        final = self.put(MAIN, 'main_put', files={'answer.txt': '서울'})['artifact']
+        self.call(MAIN, 'candidate', guard=True, artifact=final)
+        self.call(MAIN, 'decide', guard=True, artifact=final, refs=[], verdict='accepted', sentences=ONE)
+        self.assertEqual(self.artifacts.release_files(self.rid, final), {'answer.txt': '서울'})
 
     def test_latest_candidate_can_be_taken_before_acceptance_once_main_stops_waiting(self):
         tasks = [(seat, self.call(MAIN, 'delegate', title='같은 주제', paths=[f'builder-{seat}/app.py'], assignee=seat,

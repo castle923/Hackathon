@@ -1812,6 +1812,11 @@ html:not([data-theme=light])[data-palette] .doc-more > summary { background: #1a
   html:not([data-theme=light])[data-palette] .doc-more .doc-panel { background: #131c30f2; }
   #live-map-slot #agent-map[data-panel=map] .metrics-strip { padding: .5rem 0 0; }
   #live-map-slot #agent-map { overflow: hidden; border-radius: 12px; }
+  /* The room already has its own header, so the loop's title takes two lines and the ring sits in the middle of what is left. */
+  #live-map-slot .doc-title { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: calc(3 * var(--r)) calc(14 * var(--r)); }
+  #live-map-slot .doc-title::before { content: ""; order: 1; flex-basis: 100%; }
+  #live-map-slot .doc-title > :is(.doc-tag, .doc-steps) { order: 2; }
+  #live-map-slot .doc-loop { grid-template-rows: minmax(0, calc(284 * var(--r))) auto; align-content: center; padding-bottom: calc(24 * var(--r)); }
 }
 @media (min-width: 901px) and (min-height: 560px) and (max-height: 760px) {
   .topbar-inner { min-height: 4.2rem; }

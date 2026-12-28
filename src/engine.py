@@ -229,6 +229,7 @@ class Engine:
             limited = [i for i in self._limited_tasks(db, run, now) if i not in orphaned]
             silent = [i for i in self._silent_tasks(db, run, now) if i not in orphaned and i not in limited]
             waited = waited_out(db, run, now)
+            solo = not tasks and self._no_builder_runner(db, now)
             if (orphaned or limited or silent) and not waited:
                 stalled = sorted(orphaned + limited + silent)
                 action, discriminator = 'delegate', 'reassign-' + '-'.join(map(str, stalled))
@@ -241,6 +242,15 @@ class Engine:
                     reasons.append(f'러너 신호가 {SILENT_SECONDS // 60}분 넘게 끊긴 Builder의 작업 {", ".join("#" + str(i) for i in silent)}')
                 instruction = (' / '.join(reasons) + '을 room_delegate(run_id, request_id, task_id, assignee, provider)로 '
                                '한도에 걸리지 않고 러너가 응답하는 다른 Builder에게 다시 배정하세요. 맡길 Builder가 없으면 배정하지 말고 기다리세요.')
+            elif solo and not self._reference_done(db, run, row['round']):
+                action, discriminator = 'reference', f"round-{row['round']}"
+                instruction = ('연결된 Builder가 없어 Main이 혼자 완성합니다. 배정하거나 Builder를 기다리지 말고, 하위 에이전트로 명세 전체를 workspace/에 '
+                               '구현하고(sonnet-coder) 완료 기준별로 시험하세요(opus-worker). 수정 라운드라면 workspace/REVISE.md에 적어 둔 점을 먼저 고치세요. '
+                               "실제로 실행해 확인한 뒤 room_post(kind='reference', sentences=[무엇을 만들었고 시험 결과가 어땠는지])로 보고하세요.")
+            elif solo:
+                action, discriminator = 'candidate', 'solo'
+                instruction = ('연결된 Builder가 없습니다. workspace/에 만든 구현을 최종 확인하고 프로젝트 하나로 room_main_put(files)에 올린 뒤 '
+                               '받은 artifact로 room_candidate를 제출하세요.')
             elif not tasks:
                 action, instruction, discriminator = 'delegate', ('명세를 연결된 모든 Builder에게 각자의 폴더 경로(예: builder-1/)로 배정해 '
                                                                   '같은 주제를 병렬로 구현하게 하세요.'), 'empty'
@@ -286,6 +296,10 @@ class Engine:
                 action, instruction = 'decide', ('Builder들의 제출물과 내 하위 에이전트 결과를 room_artifact_get으로 받아 직접 실행·시험하고 '
                                                  '요청 목표와 명세의 완료 기준에 대조하세요. 일치하면 decide(accepted, refs=현재 라운드 보고 전부), '
                                                  '허점이 있으면 revise로 고칠 점을 구체적으로 적어 다시 배정하세요.')
+                if not db.execute('SELECT 1 FROM tasks WHERE run_id=?', (run,)).fetchone():
+                    instruction = ('Builder 없이 만든 후보입니다. room_artifact_get으로 받아 직접 실행·시험하고 요청 목표와 명세의 완료 기준에 대조하세요. '
+                                   '일치하면 decide(accepted, refs=현재 라운드 보고 전부), 허점이 있으면 고칠 점을 workspace/REVISE.md에 적고 '
+                                   'room_revise(task_ids=[])로 다시 여세요.')
                 discriminator = str(max((e['id'] for e in current), default=0))
         elif active and direct and stage == 'work' and role == 'builder' and (peer := self._peer_job(db, row, seat, provider)):
             action, discriminator = 'peer_review', str(peer['target'])
@@ -654,7 +668,9 @@ class Engine:
             if not isinstance(data.get('evidence'), str) or not data['evidence'].strip():
                 raise ValueError('서버 검증 증거가 필요합니다.')
             tasks = list(db.execute('SELECT * FROM tasks WHERE run_id=?', (run,)))
-            if not tasks or (any(t['status'] != 'done' for t in tasks) and not waited_out(db, run)):
+            # Main may finish alone (no builder connected) once it has reported its own build of this round.
+            alone = direct and not tasks and self._reference_done(db, run, row['round'])
+            if (not tasks and not alone) or (any(t['status'] != 'done' for t in tasks) and not waited_out(db, run)):
                 raise RuntimeError('모든 작업이 완료되어야 합니다.')
             if direct and self._peer_pending(db, row):
                 raise RuntimeError('Builder 상호 검토와 개선 재제출이 먼저 끝나야 합니다.')
@@ -674,7 +690,8 @@ class Engine:
             elif len([e for e in current if e['kind'] == 'review']) != 2 or len([e for e in current if e['kind'] == 'reply']) != 2:
                 raise RuntimeError('두 검토와 두 답변이 필요합니다.')
             ids = data.get('task_ids')
-            if not isinstance(ids, list) or not ids or len(ids) > 100 or any(type(i) is not int or i < 1 for i in ids) or len(set(ids)) != len(ids):
+            alone = direct and not db.execute('SELECT 1 FROM tasks WHERE run_id=?', (run,)).fetchone()
+            if not isinstance(ids, list) or (not ids and not alone) or len(ids) > 100 or any(type(i) is not int or i < 1 for i in ids) or len(set(ids)) != len(ids):
                 raise ValueError('수정할 task_ids가 필요합니다.')
             if not direct and turns + len(ids) + (6 if row['workflow_version'] == 2 else 5) > 24:
                 raise RuntimeError('재검토·최종 결정 예산이 부족합니다. 수정 과제를 줄이거나 현재 후보를 미결로 종료하세요.')
@@ -885,6 +902,12 @@ class Engine:
         cutoff = now - SILENT_SECONDS
         # A runner reports on every open run, so no row for this run only means silence once it is quiet everywhere.
         return {key for key, seen in anywhere.items() if (here[key] if key in here else seen) < cutoff}
+
+    @staticmethod
+    def _no_builder_runner(db, now):
+        """No builder runner has reported in any run lately, so nobody is there to take a task."""
+        return Engine._has_presence(db) and not db.execute(
+            "SELECT 1 FROM runner_presence WHERE role='builder' AND last_seen>?", (now - SILENT_SECONDS,)).fetchone()
 
     @staticmethod
     def _silent_tasks(db, run, now=None):
